@@ -466,7 +466,10 @@ function animate() {
       togglePause();
     }
 
-    if (gameState === 'playing') {
+    // Le jeu tourne pendant la vague ET pendant l'inter-vague
+    // (sinon le compte à rebours interTimer ne serait jamais décrémenté
+    //  → blocage définitif après la fin d'une vague)
+    if (gameState === 'playing' || gameState === 'interwave') {
       // Déplacement, rotation, esquive (étape 4)
       updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
       // Coup du joueur : hitbox, dégâts, feedback (étape 5)
@@ -484,6 +487,11 @@ function animate() {
         updateSpawns(dt);
         if (isWaveClear()) onWaveComplete();
       } else if (gameState === 'interwave') {
+        // Compte à rebours avant la vague suivante.
+        // ⚠️ Garde explicite 'interwave' : si le joueur vient de mourir
+        // (triggerGameOver → 'gameover' dans enemies.update), on ne doit
+        // PAS retomber ici et remettre l'état à 'playing' (sinon le game
+        // over est annulé et les vagues s'enchaînent à l'infini).
         interTimer -= dt;
         if (interTimer <= 0) {
           gameState = 'playing';
