@@ -106,6 +106,10 @@ hibou VS zoulou/
 
 > ⚠️ À retenir pour la suite : le GLB du hibou **n'a aucune animation** (rig Mixamo 65 joints, textures 2048², ~32k tris).
 
+> 📦 **Dépôt Git** : [github.com/feraye12200/hibou-vs-zoulou](https://github.com/feraye12200/hibou-vs-zoulou) (public, branche `main`). Commit initial = étapes 0→4. Penser à commiter/pousser à la fin de chaque étape.
+>
+> ▶️ **Reprendre à l'étape 5 — Combat du joueur.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
+
 ### Étape 1 — Squelette technique ✅
 - [x] `index.html` + Three.js via importmap CDN (three@0.170.0, jsdelivr).
 - [x] Scène de base : ciel coucher de soleil, sol sable texturé procéduralement, hemisphere + lumière directionnelle, brouillard léger, décor (rochers/acacias en InstancedMesh).
@@ -123,7 +127,7 @@ hibou VS zoulou/
 
 ### Étape 3 — Contrôles (PC puis mobile) ✅
 - [x] Clavier : ZQSD/WASD/flèches (via `e.code` = position physique → AZERTY et QWERTY couverts), J/clic = attaque, K/espace = esquive, Échap/P = pause.
-- [x] Gamepad API : stick gauche = déplacement (deadzone 0.2), A = attaque, B = esquive, Start = pause ; événements `gamepadconnected`/`disconnected`.
+- [x] Gamepad API : stick gauche = déplacement (deadzone 0.2), A = attaque, B = esquive, **L1 = sprint**, Start = pause ; événements `gamepadconnected`/`disconnected`.
 - [x] Tactile : joystick virtuel (moitié gauche, apparaît sous le doigt) + boutons ATTAQUE/ESQUIVE (droite), visibilité auto selon l'écran (`?touch=1` force l'affichage pour les tests).
 - [x] Couche `input.js` unique → actions (move, attack, dodge, pause) ; les sources sont combinées par amplitude max (tactile > manette > clavier).
 - **Test Firefox MCP** : ✅ clavier (vecteurs move + fronts montants consommés une seule fois), tactile synthétique (joystick diagonal clampé, reset au relâchement, boutons), capture 844×390, 0 erreur JS. Manette non testée (pas de hardware) — chemin de code standard Gamepad API.
@@ -132,10 +136,11 @@ hibou VS zoulou/
 - [x] Déplacement relatif à la caméra : direction projetée du regard caméra sur le plan XZ, avant/arrière/gauche/droite relatifs (`player.js` `updatePlayer`).
 - [x] Animation run procédurale : bob vertical prononcé + lean avant (8°) + oscillation latérale (balancement épaules) ; idle conservé à l'arrêt. Rotation fluide vers la direction (lerp angulaire, plus courte route, 12 rad/s).
 - [x] Limites de l'arène : clamp radial `ARENA_RADIUS = 18 m` (projection sur le cercle, pas de blocage dur).
-- [x] Sprint : Shift maintenu (PC) ou R1/R2/LB (manette) → 6,5 m/s vs 4 m/s marche. Pas de bouton tactile dédié.
+- [x] Sprint : Shift maintenu (PC) ou **L1** (manette, bouton index 4) → 6,5 m/s vs 4 m/s marche. Pas de bouton tactile dédié.
+- ℹ️ Bug corrigé en cours de route : inversion avant/arrière (signe de `move.y` dans `updatePlayer`) et sprint manette mort (`gamepadSprint` déclaré en variable locale dans `gamepadVector` au lieu de la closure).
 - [x] Esquive : K/espace/B → dash 12 m/s dans la direction du mouvement (ou vers l'avant si immobile), durée 0,25 s, cooldown 0,6 s.
 - [x] Ralentissement progressif sans input (amortissement exponentiel).
-- **Test Firefox MCP** : ✅ marche 4 m/s, sprint 6,5 m/s, esquive 12 m/s + cooldown, clamp arène à 18 m, rotation fluide vers la direction, 0 erreur JS, 5 draw calls / ~34k tris.
+- **Test Firefox MCP** : ✅ marche 4 m/s, sprint 6,5 m/s (clavier Shift + manette L1 mocké), esquive 12 m/s + cooldown, clamp arène à 18 m, rotation fluide vers la direction, avant/arrière corrects, 0 erreur JS, 5 draw calls / ~34k tris.
 
 ### Étape 5 — Combat du joueur
 - [ ] Attaque : animation + hitbox avant devanette (AABB/sphère), dégâts, petit recul ennemi.
