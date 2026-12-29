@@ -76,8 +76,10 @@ export async function createPlayer(scene) {
  * @param {THREE.Camera} camera - caméra pour calculer la direction
  * @param {number} dt - delta time (s)
  * @param {number} arenaRadius - rayon de l'arène (clamp position)
+ * @param {object} [opts] - { attacking: bool } : pendant un coup, on
+ *   garde la facing figée et on saute l'animation run/idle (étape 5)
  */
-export function updatePlayer(player, input, camera, dt, arenaRadius) {
+export function updatePlayer(player, input, camera, dt, arenaRadius, opts = {}) {
   const m = player.model;
 
   // --- 1. Direction de déplacement relative à la caméra ---
@@ -136,7 +138,8 @@ export function updatePlayer(player, input, camera, dt, arenaRadius) {
   }
 
   // --- 5. Rotation fluide vers la direction du mouvement ---
-  if (hasInput || player.isDodging) {
+  // (figée pendant une attaque : le coup part dans la direction visée)
+  if ((hasInput || player.isDodging) && !opts.attacking) {
     const targetFacing = Math.atan2(player.velocity.x, player.velocity.z);
     // Interpolation angulaire (plus courte route)
     let delta = targetFacing - player.facing;
@@ -147,6 +150,8 @@ export function updatePlayer(player, input, camera, dt, arenaRadius) {
   }
 
   // --- 6. Animation procédurale : run ou idle ---
+  // (sautée pendant un coup : combat.js applique la pose du swing)
+  if (opts.attacking) return;
   const speed2D = Math.hypot(player.velocity.x, player.velocity.z);
   if (speed2D > 0.5) {
     animateRun(player, dt);

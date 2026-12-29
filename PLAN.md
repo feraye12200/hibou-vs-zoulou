@@ -108,7 +108,7 @@ hibou VS zoulou/
 
 > 📦 **Dépôt Git** : [github.com/feraye12200/hibou-vs-zoulou](https://github.com/feraye12200/hibou-vs-zoulou) (public, branche `main`). Commit initial = étapes 0→4. Penser à commiter/pousser à la fin de chaque étape.
 >
-> ▶️ **Reprendre à l'étape 5 — Combat du joueur.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
+> ▶️ **Reprendre à l'étape 6 — Ennemis et IA.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
 
 ### Étape 1 — Squelette technique ✅
 - [x] `index.html` + Three.js via importmap CDN (three@0.170.0, jsdelivr).
@@ -142,11 +142,13 @@ hibou VS zoulou/
 - [x] Ralentissement progressif sans input (amortissement exponentiel).
 - **Test Firefox MCP** : ✅ marche 4 m/s, sprint 6,5 m/s (clavier Shift + manette L1 mocké), esquive 12 m/s + cooldown, clamp arène à 18 m, rotation fluide vers la direction, avant/arrière corrects, 0 erreur JS, 5 draw calls / ~34k tris.
 
-### Étape 5 — Combat du joueur
-- [ ] Attaque : animation + hitbox avant devanette (AABB/sphère), dégâts, petit recul ennemi.
-- [ ] Feedback visuel : flash rouge sur l'ennemi touché, particule d'impact, shake caméra léger.
-- [ ] Son d'impact (débloqué au premier tap/clic).
-- **Test** : coups qui "clament", feedback clair.
+### Étape 5 — Combat du joueur ✅
+- [x] Attaque : cycle armé (0,12 s) → frappe (0,10 s) → retour (0,22 s), cooldown 0,45 s ; pose procédurale (torsion du buste ±0,5 rad + lean avant + petit pas en avant 2,2 m/s) ; facing figée pendant le coup.
+- [x] Hitbox en **cône** devant le hibou (portée 2,0 m + rayon cible, ±60°), dégâts 25, recul 3,5 m/s appliqué via `takeHit(dmg, dir, kb)` (contrat duck-typé pour la classe `Enemy` de l'étape 6).
+- [x] Feedback visuel : gerbe de 16 particules rouges au point d'impact (pool de 60, 1 draw call, gravité + rebond sol), shake caméra léger (0,25 m / 0,12 s, attenuation), micro hitstop 0,05 s à l'impact.
+- [x] Sons : `audio.js` WebAudio, buffers ogg CC0 débloqués au premier clic/touche/pointerdown ; swing émis au début de la fenêtre active, hit à l'impact (no-op tant que non débloqué).
+- ℹ️ Bug corrigé en cours de route : `input` jamais passé à `createPlayerCombat` → `ReferenceError` chaque frame (coup inoffensif). Signature corrigée : `createPlayerCombat(player, input, effects, cameraShake)`.
+- **Test Firefox MCP** : ✅ coup déclenché (clavier J, clic, bouton tactile ATTAQUE), cible factice touchée 25 dégâts + recul directionnel, cibles derrière/à 5 m/sur le côté NON touchées (cône validé), re-appui pendant le coup ignoré, 2e attaque après cooldown OK, particules (16 vivantes → 0 en ~0,6 s), jitter caméra 0,46 m pendant l'impact, 6 ogg chargés, 0 erreur JS, régression marche 4 m/s + esquive OK, capture d'impact validée.
 
 ### Étape 6 — Ennemis et IA
 - [ ] Classe `Enemy` : stats (PV, vitesse, dégâts, portée), modèle, animation.

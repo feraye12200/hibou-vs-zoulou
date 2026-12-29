@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { createPlayer, updatePlayer, cachePlayerBase } from './player.js';
 import { createFollowCamera } from './camera.js';
 import { createInput } from './input.js';
+import { createCombatEffects, createPlayerCombat } from './combat.js';
+import { createAudio } from './audio.js';
 
 // ------------------------------------------------------------
 // 1. Bloquer les raccourcis navigateur sur les touches du jeu
@@ -181,8 +183,19 @@ camera.lookAt(0, 1, 0);
 // ------------------------------------------------------------
 const input = createInput();
 
+// ------------------------------------------------------------
+// 8bis. Audio (étape 5) : débloqué au premier clic/touche
+// ------------------------------------------------------------
+const audio = createAudio();
+
+// ------------------------------------------------------------
+// 8ter. Effets de combat (étape 5) : particules + système de coup
+// ------------------------------------------------------------
+let combat = null; // initialisé dès que le joueur est chargé
+const effects = createCombatEffects(scene);
+
 // Exposé pour le debug (tests Firefox MCP)
-window.__game = { scene, camera, renderer, input };
+window.__game = { scene, camera, renderer, input, audio, effects };
 
 // ------------------------------------------------------------
 // 9. Joueur : chargement asynchrone du GLB Hibou Norris
@@ -195,6 +208,8 @@ createPlayer(scene).then((p) => {
   player = p;
   window.__game.player = player;
   followCam = createFollowCamera(camera, p.model);
+  combat = createPlayerCombat(p, input, effects, followCam);
+  window.__game.combat = combat; // debug (tests Firefox MCP)
   console.log('Hibou Norris chargé !',
     `${p.clips.length} animation(s) dans le GLB`);
 }).catch((err) => {
@@ -217,7 +232,10 @@ function animate() {
 
   if (player) {
     // Déplacement, rotation, esquive (étape 4)
-    updatePlayer(player, input, camera, dt, ARENA_RADIUS);
+    updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
+    // Coup du joueur : hitbox, dégâts, feedback (étape 5)
+    if (combat) combat.update(dt);
+    effects.update(dt);
     if (player.mixer) player.mixer.update(dt);
     if (followCam) followCam.update(dt);
   }
