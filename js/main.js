@@ -1,13 +1,14 @@
 // ============================================================
 // Hibou VS Zoulou — main.js
-// Étape 6 : ennemis et IA — 3 Zoulou qui traquent et attaquent
-// le joueur (js/enemy.js), dégâts au joueur (PV minimaux, le HUD
-// et le game over arrivent aux étapes 7-8).
+// Étape 7 : vagues et difficulté — js/waves.js (table de vagues,
+// croissance exponentielle, variantes), spawn en couronne en bord
+// d'arène, bannière "VAGUE N", score + combo, game over + rejouer.
 // (Étape 1 ✅ : scène savane, boucle, delta time.
 //  Étape 2 ✅ : Hibou Norris + caméra 3e personne.
 //  Étape 3 ✅ : inputs clavier/manette/tactile.
 //  Étape 4 ✅ : déplacement, sprint, esquive.
-//  Étape 5 ✅ : combat du joueur.)
+//  Étape 5 ✅ : combat du joueur.
+//  Étape 6 ✅ : ennemis et IA.)
 // ============================================================
 import * as THREE from 'three';
 import { createPlayer, updatePlayer, cachePlayerBase } from './player.js';
@@ -16,6 +17,7 @@ import { createInput } from './input.js';
 import { createCombatEffects, createPlayerCombat } from './combat.js';
 import { createAudio } from './audio.js';
 import { createEnemyManager } from './enemy.js';
+import { getWave, statsForType, ENEMY_TYPES, createScore, ENDLESS } from './waves.js';
 
 // ------------------------------------------------------------
 // 1. Bloquer les raccourcis navigateur sur les touches du jeu
@@ -199,26 +201,182 @@ let combat = null; // initialisé dès que le joueur est chargé
 const effects = createCombatEffects(scene);
 
 // ------------------------------------------------------------
-// 8quater. Ennemis (étape 6) : manager + pooling
+// 8quater. Ennemis (étape 6) : manager + pooling + darts (étape 7)
 // ------------------------------------------------------------
 const enemies = createEnemyManager(scene, {
-  /** Un ennemi a porté un coup au joueur. */
+  /** Un ennemi (ou un dart) a porté un coup au joueur. */
   onPlayerHit(dmg, dir) {
-    if (!player) return;
+    if (!player || gameState === 'gameover') return;
     player.hp = Math.max(0, player.hp - dmg);
-    // Feedback : particules + shake + son (pas de game over avant l'étape 7)
+    // Feedback : particules + shake + son
     const hitPos = player.model.position.clone();
     hitPos.y = 1.2;
     effects.burst(hitPos, 10, 0xd9342b, 3);
     followCam?.shake(0.2, 0.1);
     window.__game?.audio?.play('enemy-hit', 0.9);
+    // Game over (étape 7) : le joueur est tombé
+    if (player.hp <= 0) triggerGameOver();
   },
-  /** Un ennemi est mort (score + vague : étape 7). */
-  onKill() { /* hook pour l'étape 7 (score) */ },
+  /** Un ennemi est mort : score + combo (étape 7). */
+  onKill(enemy) {
+    const type = enemy?.enemyType || 'normal';
+    const base = ENEMY_TYPES[type]?.score ?? 100;
+    const pts = score.addKill(base);
+    // Petit feedback texte au-dessus du point d'impact
+    showFloatingText(`+${pts}`, enemy.group.position, enemy.isBoss ? 0xffd54a : 0xffffff);
+  },
+});
+
+// ------------------------------------------------------------
+// 8quinquies. Score + combo (étape 7)
+// ------------------------------------------------------------
+const score = createScore();
+
+// ------------------------------------------------------------
+// 8sexies. Vagues (étape 7) : états, spawn en couronne, bannière
+// ------------------------------------------------------------
+let gameState = 'playing'; // 'playing' | 'interwave' | 'gameover'
+let currentWave = 0;
+let waveDef = null;
+let spawnQueue = []; // ennemis à spawn (consommé progressivement)
+let spawnTimer = 0;
+let interTimer = 0; // compte à rebours avant la vague suivante
+
+// Bannière DOM "VAGUE N" (le HUD complet arrive à l'étape 8)
+const banner = document.createElement('div');
+banner.id = 'wave-banner';
+document.body.appendChild(banner);
+let bannerTimer = 0;
+
+function showBanner(text, duration = 2.2) {
+  banner.textContent = text;
+  banner.classList.add('show');
+  bannerTimer = duration;
+}
+
+// Textes flottants "+points" au-dessus des kills (pool simple DOM)
+const floatPool = [];
+function showFloatingText(text, worldPos, color = 0xffffff) {
+  let el = floatPool.find((f) => !f.busy);
+  if (!el) {
+    if (floatPool.length >= 8) return; // plafond anti-spam
+    el = document.createElement('div');
+    el.className = 'float-text';
+    document.body.appendChild(el);
+    floatPool.push(el);
+  }
+  el.textContent = text;
+  el.style.color = `#${color.toString(16).padStart(6, '0')}`;
+  // Projection écran une seule fois (le texte reste statique 0,8 s)
+  const v = worldPos.clone();
+  v.y = 2.2;
+  v.project(camera);
+  el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+  el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+  el.classList.remove('show');
+  void el.offsetWidth; // relance l'animation CSS
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 800);
+}
+
+/** Démarre la vague n : construit la file de spawn + bannière. */
+function startWave(n) {
+  currentWave = n;
+  waveDef = getWave(n);
+  spawnQueue = [];
+  for (const s of waveDef.spawns) {
+    for (let i = 0; i < s.count; i++) spawnQueue.push(s.type);
+  }
+  // Les boss en premier (entrée dramatique), le reste ensuite
+  spawnQueue.sort((a, b) => (a === 'boss' ? -1 : 0) - (b === 'boss' ? -1 : 0));
+  spawnTimer = 0.5; // premier spawn rapide
+  showBanner(waveDef.boss ? `⚠️ VAGUE ${n} — BOSS !` : `VAGUE ${n}`);
+  if (waveDef.boss) window.__game?.audio?.play('slam', 0.8, 0.8);
+}
+
+/** Spawn progressif en bord d'arène (couronne décalée à chaque vague). */
+function updateSpawns(dt) {
+  if (spawnQueue.length === 0) return;
+  spawnTimer -= dt;
+  if (spawnTimer > 0) return;
+  spawnTimer = ENDLESS.spawnInterval;
+
+  const type = spawnQueue.shift();
+  // Angle de spawn : couronne avec décalage par vague (pas toujours le même côté)
+  const baseAngle = currentWave * 0.7;
+  const angle = baseAngle + Math.random() * Math.PI * 2;
+  const r = ARENA_RADIUS - 1.5; // en bord d'arène
+  const stats = statsForType(type, currentWave, waveDef?.statMul || 1);
+  const e = enemies.spawn(
+    Math.cos(angle) * r,
+    Math.sin(angle) * r,
+    stats,
+    { ranged: type === 'thrower', boss: type === 'boss' }
+  );
+  e.enemyType = type; // pour le score (onKill)
+}
+
+/** La vague est-elle terminée ? (file vide + plus aucun vivant) */
+function isWaveClear() {
+  return spawnQueue.length === 0 && enemies.aliveCount === 0;
+}
+
+/** Passage en inter-vague : bonus + compte à rebours. */
+function onWaveComplete() {
+  gameState = 'interwave';
+  interTimer = ENDLESS.interWaveDelay;
+  score.resetCombo();
+  if (waveDef?.bonus) score.addBonus(waveDef.bonus);
+  showBanner(`VAGUE ${currentWave} TERMINÉE ✨`, 1.8);
+  window.__game?.audio?.play('dodge', 0.7, 0.8); // petit jingle de réussite
+}
+
+/** Game over (étape 7) : sauvegarde du meilleur score + écran. */
+function triggerGameOver() {
+  if (gameState === 'gameover') return;
+  gameState = 'gameover';
+  const isRecord = score.saveBest();
+  showBanner('💀 GAME OVER', 999);
+  const info = document.createElement('div');
+  info.id = 'gameover-info';
+  info.innerHTML =
+    `Score : <b>${score.score}</b>` +
+    (isRecord ? ' 🏆 nouveau record !' : ` — record : ${score.best}`) +
+    `<br><span class="hint">Appuie sur R pour rejouer</span>`;
+  document.body.appendChild(info);
+}
+
+/** Rejouer : remise à zéro complète (ennemis, darts, score, vagues). */
+function restartGame() {
+  // Retire tous les ennemis actifs (ils retournent au pool)
+  for (const e of enemies.active) {
+    e.state = 'dead';
+    e.group.visible = false;
+  }
+  enemies.clearDarts();
+  score.reset();
+  if (player) {
+    player.hp = player.maxHp;
+    player.model.position.set(0, 0, 0);
+  }
+  document.getElementById('gameover-info')?.remove();
+  banner.classList.remove('show');
+  gameState = 'playing';
+  startWave(1);
+}
+
+// Touche R = rejouer (game over)
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyR' && gameState === 'gameover') restartGame();
 });
 
 // Exposé pour le debug (tests Firefox MCP)
-window.__game = { scene, camera, renderer, input, audio, effects, enemies };
+window.__game = { scene, camera, renderer, input, audio, effects, enemies, score,
+  get state() { return gameState; },
+  get wave() { return currentWave; },
+  get waveDef() { return waveDef; },
+  get pendingSpawns() { return spawnQueue.length; },
+  restart: restartGame };
 
 // ------------------------------------------------------------
 // 9. Joueur : chargement asynchrone du GLB Hibou Norris
@@ -228,7 +386,7 @@ let followCam = null;
 
 createPlayer(scene).then((p) => {
   cachePlayerBase(p);
-  p.hp = 100; // PV minimaux (HUD + game over : étapes 7-8)
+  p.hp = 100; // PV (le HUD complet arrive à l'étape 8)
   p.maxHp = 100;
   p.radius = 0.4; // rayon du corps (séparation ennemis + hitbox)
   player = p;
@@ -237,14 +395,11 @@ createPlayer(scene).then((p) => {
   combat = createPlayerCombat(p, input, effects, followCam);
   window.__game.combat = combat; // debug (tests Firefox MCP)
 
-  // --- Test étape 6 : 3 ennemis en couronne dans l'arène ---
-  for (let i = 0; i < 3; i++) {
-    const angle = (i / 3) * Math.PI * 2 + Math.PI / 6;
-    const r = ARENA_RADIUS - 3;
-    enemies.spawn(Math.cos(angle) * r, Math.sin(angle) * r);
-  }
   // Les ennemis deviennent les cibles du coup du joueur (étape 5)
   combat.setTargets(enemies.active);
+
+  // --- Étape 7 : démarrage de la partie — vague 1 ---
+  startWave(1);
 
   console.log('Hibou Norris chargé !',
     `${p.clips.length} animation(s) dans le GLB`);
@@ -267,12 +422,34 @@ function animate() {
   input.update();
 
   if (player) {
-    // Déplacement, rotation, esquive (étape 4)
-    updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
-    // Coup du joueur : hitbox, dégâts, feedback (étape 5)
-    if (combat) combat.update(dt);
-    // Ennemis : IA poursuite/attaque/recul, séparation, mort (étape 6)
-    enemies.update(dt, player, ARENA_RADIUS);
+    const frozen = gameState === 'gameover';
+
+    if (!frozen) {
+      // Déplacement, rotation, esquive (étape 4)
+      updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
+      // Coup du joueur : hitbox, dégâts, feedback (étape 5)
+      if (combat) combat.update(dt);
+      // Ennemis : IA poursuite/attaque/recul, séparation, mort (étape 6)
+      enemies.update(dt, player, ARENA_RADIUS);
+
+      // --- Vagues (étape 7) ---
+      score.update(dt);
+      if (bannerTimer > 0) {
+        bannerTimer -= dt;
+        if (bannerTimer <= 0) banner.classList.remove('show');
+      }
+      if (gameState === 'playing') {
+        updateSpawns(dt);
+        if (isWaveClear()) onWaveComplete();
+      } else if (gameState === 'interwave') {
+        interTimer -= dt;
+        if (interTimer <= 0) {
+          gameState = 'playing';
+          startWave(currentWave + 1);
+        }
+      }
+    }
+
     effects.update(dt);
     if (player.mixer) player.mixer.update(dt);
     if (followCam) followCam.update(dt);

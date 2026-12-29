@@ -37,6 +37,28 @@ const DEATH_DURATION = 0.7; // s — animation de mort
 const FLASH_DURATION = 0.15; // s — flash rouge à l'impact
 
 // ------------------------------------------------------------
+// Darts (étape 7) : projectiles simples des "Lanceurs".
+// Pool fixe de meshes, logique dans le manager (1 seul update).
+// ------------------------------------------------------------
+const DART_POOL_SIZE = 24;
+const DART_SPEED = 9; // m/s
+const DART_LIFETIME = 2.0; // s
+
+function createDartPool(scene) {
+  const geo = new THREE.CylinderGeometry(0.03, 0.01, 0.5, 4);
+  geo.rotateX(Math.PI / 2); // pointe vers +Z (orientation = facing)
+  const mat = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
+  const pool = [];
+  for (let i = 0; i < DART_POOL_SIZE; i++) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    pool.push({ mesh, active: false, dir: new THREE.Vector3(), life: 0, damage: 0 });
+  }
+  return pool;
+}
+
+// ------------------------------------------------------------
 // Construction du modèle : humanoïde low-poly en primitives
 // (torse, tête, bandeau, bras/jambes sur pivots d'épaule/hanche)
 // ------------------------------------------------------------
@@ -102,13 +124,26 @@ function buildEnemyModel() {
   spear.position.set(0, -0.55, 0.1); // tient dans la main droite (pivot[1])
   arms[1].add(spear);
 
+  // Dard de jet (variante "Lanceur", étape 7) : arc dans la main gauche.
+  // Masqué par défaut, activé par spawn() selon le type.
+  const dartBow = new THREE.Group();
+  const bow = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.03, 5, 10, Math.PI),
+    new THREE.MeshLambertMaterial({ color: 0x4a2f16 })
+  );
+  bow.rotation.z = Math.PI; // arc orienté vers l'avant
+  dartBow.add(bow);
+  dartBow.position.set(0, -0.55, 0.15);
+  dartBow.visible = false;
+  arms[0].add(dartBow);
+
   // Tous les matériaux sont uniques par ennemi → flash d'impact OK
   const materials = [];
   inner.traverse((o) => {
     if (o.isMesh) materials.push(o.material);
   });
 
-  return { group, inner, arms, legs, materials };
+  return { group, inner, arms, legs, materials, dartBow };
 }
 
 // ------------------------------------------------------------
@@ -122,6 +157,7 @@ class Enemy {
     this.arms = rig.arms;
     this.legs = rig.legs;
     this.materials = rig.materials;
+    this.dartBow = rig.dartBow;
 
     // Contrat duck-typé (combat.js)
     this.position = this.group.position;
@@ -143,17 +179,30 @@ class Enemy {
     this.moveAmount = 0; // 0..1 — amplitude de l'anim de marche
   }
 
-  /** (Ré)initialise l'ennemi pour le spawn (pooling). */
-  spawn(x, z, statsOverride, onKill) {
+  /**
+   * (Ré)initialise l'ennemi pour le spawn (pooling).
+   * @param {number} x
+   * @param {number} z
+   * @param {object} statsOverride stats spécifiques au type (étape 7)
+   * @param {function} onKill
+   * @param {object} [opts] { ranged: bool, boss: bool }
+   */
+  spawn(x, z, statsOverride, onKill, opts = {}) {
     this.stats = { ...ENEMY_BASE, ...(statsOverride || {}) };
     this.radius = this.stats.radius;
     this.health = this.stats.health;
     this.isDead = false;
     this.state = 'chase';
     this.onKill = onKill;
+    this.ranged = !!opts.ranged; // Lanceur : tire des darts au lieu de foncer
+    this.isBoss = !!opts.boss; // Boss : scale visuelle + son d'entrée
+    // Variante visuelle : le lanceur garde son arc, les autres leur lance
+    this.dartBow.visible = this.ranged;
+    // Boss : modèle plus gros (scale > 1)
+    this.group.scale.setScalar(this.isBoss ? 1.6 : 1);
     this.group.position.set(x, 0, z);
     this.group.rotation.set(0, 0, 0);
-    this.group.scale.setScalar(1);
+    if (!this.isBoss) this.group.scale.setScalar(1); // le boss garde son scale
     this.facing = 0; // sera réorienté vers le joueur au 1er update
     this.inner.rotation.set(0, 0, 0);
     this.group.visible = true;
@@ -181,7 +230,7 @@ class Enemy {
       this.dieTimer = DEATH_DURATION;
       // Son de mort (no-op si audio non débloqué)
       window.__game?.audio?.play('slam', 0.6, 1.2);
-      if (this.onKill) this.onKill(this);
+      if (this.onKill) this.onKill(this); // type/enemy passé pour le score
     } else {
       window.__game?.audio?.play('enemy-hit', 0.8, 0.9 + Math.random() * 0.2);
     }
@@ -240,6 +289,26 @@ class Enemy {
     let speed = 0;
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
+
+    // --- Lanceur (variante étape 7) : garde ses distances et tire ---
+    if (this.ranged) {
+      const r = this._updateRanged(dt, player, toPlayer, dist);
+      moveDir = r.moveDir;
+      speed = r.speed;
+      // Déplacement + recul + anim (partagés avec le corps de base)
+      if (moveDir) {
+        p.x += moveDir.x * speed * dt;
+        p.z += moveDir.z * speed * dt;
+        this.moveAmount = Math.min(1, this.moveAmount + dt * 6);
+      } else {
+        this.moveAmount = Math.max(0, this.moveAmount - dt * 6);
+      }
+      p.x += this.knock.x * dt;
+      p.z += this.knock.z * dt;
+      this.knock.multiplyScalar(Math.max(0, 1 - KNOCKBACK_DECAY * dt));
+      this._animate(dt);
+      return;
+    }
 
     switch (this.state) {
       case 'chase': {
@@ -325,6 +394,63 @@ class Enemy {
     this._animate(dt);
   }
 
+  /**
+   * IA du Lanceur : reste à ~5 m du joueur, se replace s'il est trop
+   * proche, et tire un dart en fin d'armé (via le callback du manager).
+   */
+  _updateRanged(dt, player, toPlayer, dist) {
+    const KEEP_DIST = 5.0; // distance de confort
+    const MAX_DIST = this.stats.attackRange; // déclenche le tir
+    let moveDir = null;
+    let speed = 0;
+
+    if (this.state === 'chase') {
+      this._turnTo(Math.atan2(toPlayer.x, toPlayer.z), dt);
+      if (dist > MAX_DIST) {
+        // Rapproche pour engager
+        moveDir = toPlayer;
+        speed = this.stats.speed;
+      } else if (dist < KEEP_DIST * 0.7) {
+        // Trop proche : recule pour garder son espace
+        moveDir = toPlayer.clone().negate();
+        speed = this.stats.retreatSpeed || 3.0;
+      }
+      if (dist <= MAX_DIST && this.attackCooldown <= 0) {
+        this.state = 'windup';
+        this.attackTimer = 0;
+        this.hasStruck = false;
+        // Engagement : facing figé vers le joueur
+        this._turnTo(Math.atan2(toPlayer.x, toPlayer.z), 1);
+      }
+    } else if (this.state === 'windup') {
+      this.attackTimer += dt;
+      // Face au joueur pendant l'armé (le dart part droit)
+      this._turnTo(Math.atan2(toPlayer.x, toPlayer.z), dt);
+      if (this.attackTimer >= this.stats.windup) {
+        this.state = 'active';
+        this.attackTimer = 0;
+      }
+    } else if (this.state === 'active') {
+      // Le dart est tiré une seule fois, puis retour
+      if (!this.hasStruck) {
+        this.hasStruck = true;
+        if (this.onShoot) this.onShoot(this);
+      }
+      this.attackTimer += dt;
+      if (this.attackTimer >= 0.15) {
+        this.state = 'recover';
+        this.attackTimer = 0;
+      }
+    } else if (this.state === 'recover') {
+      this.attackTimer += dt;
+      if (this.attackTimer >= this.stats.recover) {
+        this.state = 'chase';
+        this.attackCooldown = this.stats.attackCooldown;
+      }
+    }
+    return { moveDir, speed };
+  }
+
   /** Animation procédurale : marche (jambes/bras) + pose d'attaque. */
   _animate(dt) {
     const moving = this.moveAmount;
@@ -347,6 +473,11 @@ class Enemy {
       this.arms[0].rotation.x = -2.2 * k;
       this.arms[1].rotation.x = -2.2 * k;
       this.inner.rotation.x = -0.15 * k; // léger lean arrière
+    } else if (this.state === 'active' && this.ranged) {
+      // Tir : bras avant tendu vers l'avant
+      this.arms[0].rotation.x = -1.4;
+      this.arms[1].rotation.x = 0.9;
+      this.inner.rotation.x = 0.1;
     } else if (this.state === 'active') {
       // Frappe : bras qui redescendent d'un coup + lean avant
       this.arms[0].rotation.x = 0.9;
@@ -367,14 +498,17 @@ class Enemy {
 /**
  * Crée le manager d'ennemis.
  * @param {THREE.Scene} scene
- * @param {object} opts { onPlayerHit(dmg, dir), onKill(enemy) }
+ * @param {object} opts { onPlayerHit(dmg, dir), onKill(enemy), onShoot(enemy) }
  */
 export function createEnemyManager(scene, opts = {}) {
-  const { onPlayerHit = null, onKill = null } = opts;
+  const { onPlayerHit = null, onKill = null, onShoot = null } = opts;
 
   // Liste "vivante" passée à combat.setTargets (mutée en place)
   const active = [];
   const pool = [];
+
+  // Darts des Lanceurs (étape 7) : pool fixe
+  const darts = createDartPool(scene);
 
   /** Récupère un ennemi libre (pool) ou en crée un nouveau. */
   function obtain() {
@@ -382,6 +516,7 @@ export function createEnemyManager(scene, opts = {}) {
     if (!e) {
       e = new Enemy();
       e.onPlayerHit = onPlayerHit;
+      e.onShoot = (shooter) => fireDart(shooter);
       scene.add(e.group);
     }
     return e;
@@ -389,13 +524,74 @@ export function createEnemyManager(scene, opts = {}) {
 
   /**
    * Fait spawn un ennemi à (x, z).
+   * @param {object} [opts] { ranged, boss } (étape 7 : variantes)
    * @returns {Enemy}
    */
-  function spawn(x, z, statsOverride) {
+  function spawn(x, z, statsOverride, spawnOpts) {
     const e = obtain();
-    e.spawn(x, z, statsOverride, onKill);
+    e.spawn(x, z, statsOverride, onKill, spawnOpts);
     active.push(e);
     return e;
+  }
+
+  // ------------------------------------------------------------
+  // Darts (étape 7) : tir du Lanceur + déplacement/collision joueur
+  // ------------------------------------------------------------
+
+  /** Tire un dart depuis un Lanceur vers le joueur. */
+  function fireDart(shooter) {
+    const d = darts.find((dd) => !dd.active);
+    if (!d) return;
+    const origin = shooter.group.position;
+    const dir = new THREE.Vector3().subVectors(
+      window.__game?.player?.position || origin, origin
+    );
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) return;
+    dir.normalize();
+    d.active = true;
+    d.life = DART_LIFETIME;
+    d.damage = shooter.stats.damage;
+    d.dir.copy(dir);
+    d.mesh.visible = true;
+    d.mesh.position.set(origin.x + dir.x * 0.6, 1.3, origin.z + dir.z * 0.6);
+    d.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    window.__game?.audio?.play('swing', 0.5, 1.4); // sifflement du tir
+  }
+
+  /** Déplace les darts + collision avec le joueur (esquive = invulnérable). */
+  function updateDarts(dt, player) {
+    for (const d of darts) {
+      if (!d.active) continue;
+      d.life -= dt;
+      d.mesh.position.x += d.dir.x * DART_SPEED * dt;
+      d.mesh.position.z += d.dir.z * DART_SPEED * dt;
+
+      // Collision avec le joueur (cylindre vertical, rayon corps + dart)
+      const pp = player.position;
+      const dx = d.mesh.position.x - pp.x;
+      const dz = d.mesh.position.z - pp.z;
+      const hitR = (player.radius || 0.4) + 0.25;
+      if (dx * dx + dz * dz < hitR * hitR && !player.isDodging) {
+        if (onPlayerHit) onPlayerHit(d.damage, d.dir);
+        d.active = false;
+        d.mesh.visible = false;
+        continue;
+      }
+
+      if (d.life <= 0) {
+        d.active = false;
+        d.mesh.visible = false;
+      }
+    }
+  }
+
+  /** Remet tous les darts au repos (recommencer une partie). */
+  function clearDarts() {
+    for (const d of darts) {
+      d.active = false;
+      d.mesh.visible = false;
+    }
   }
 
   /** Recycle les ennemis morts (fin d'animation terminée). */
@@ -470,6 +666,7 @@ export function createEnemyManager(scene, opts = {}) {
   function update(dt, player, arenaRadius) {
     for (const e of active) e.update(dt, player);
     separate(player, arenaRadius);
+    updateDarts(dt, player);
     recycle();
   }
 
@@ -478,6 +675,7 @@ export function createEnemyManager(scene, opts = {}) {
     pool,
     spawn,
     update,
+    clearDarts,
     get aliveCount() {
       return active.filter((e) => !e.isDead).length;
     },

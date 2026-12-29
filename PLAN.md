@@ -159,12 +159,15 @@ hibou VS zoulou/
 - ℹ️ Bug de test (pas de code) : régression marche initialement « ratée » car le test envoyait `KeyZ` alors que `input.js` mappe `e.code` physique (`KeyW` = Z sur AZERTY) — rebasculé sur `KeyW`, marche OK.
 - **Test Firefox MCP** : ✅ poursuite mesurée 2,6 m/s, ennemis qui attaquent le joueur (30 dégâts = 3 coups × 10), coup du joueur sur vrai ennemi = 25 dégâts + recul (z : 0,3 → -1,2), mort → `dying` → recyclé (actifs 3→2, pool 1), séparation OK (dist min 2,15 m > 1,1 m), marche 4 m/s toujours OK, 8 assets en 200, 6 draw calls / ~34k tris, 0 erreur JS. Captures pixel-perfect (hook `toDataURL` post-render) validées : flash rouge + particules à l'impact, chute + scale down à la mort.
 
-### Étape 7 — Vagues et difficulté
-- [ ] `waves.js` : table de vagues (nombre, PV, vitesse, dégâts, types débloqués).
-- [ ] Courbe de difficulté : v1 : 3 lents → v5 : 8 variés + premier boss → croissance exponentielle douce ensuite.
-- [ ] Spawn en bord d'arène, vague suivante après X secondes avec bannière "VAGUE N".
-- [ ] Score : +points par kill, bonus combo.
-- **Test** : une session complète jouable de la vague 1 à la mort.
+### Étape 7 — Vagues et difficulté ✅
+- [x] `waves.js` : table scriptée v1→v5 + vagues "infinies" (croissance exponentielle douce ×1,12/vague, plafond 16 ennemis, stats ×1,06 plafonné ×1,8, boss toutes les 5 vagues).
+- [x] Courbe : v1 : 3 lents → v2 : rapides → v3 : tanks → v4 : lanceurs de darts → v5 : 8 variés + **boss Zoulou Choc** (420 PV, scale 1,6, coups 22 dégâts).
+- [x] Spawn progressif (0,55 s) en couronne en bord d'arène (angle décalé par vague), bannière "VAGUE N" (+ "— BOSS !"), inter-vague 4 s avec bannière "TERMINÉE ✨" + bonus de fin de vague.
+- [x] Score : +points par kill selon le type (100/120/150/180, boss 1000), **combo** ×1,25/niveau (fenêtre 2,5 s, max ×2), bonus de vague, meilleur score en `localStorage` + affiché au game over, texte flottant "+points" projeté au-dessus du kill.
+- [x] Game over : PV joueur → 0 = écran GAME OVER (score + record + touche **R** pour rejouer, remise à zéro complète : ennemis, darts, score, position).
+- [x] Variante **Lanceur** (v4+) : IA à distance (garde ~5 m, recule si trop proche), darts en pooling (24 meshes) qui blessent le joueur (esquive = invulnérable), arc visible.
+- ℹ️ Le HUD complet (barre de PV, compteur) reste à l'étape 8 — la bannière et le game over sont en DOM minimal pour l'instant.
+- **Test Firefox MCP** : ✅ vague 1 (3 lents) → inter-vague → vague 2 (4+2 rapides) → … → vague 5 avec boss (scale 1,6, 420 PV, bannière BOSS), combo mesuré 100→125→150, score 6430 en session test, lanceur qui tire (dart inflige 9 dégâts), game over réel + record `localStorage` (375) + touche R rejoue (vague 1, PV restaurés), régression marche 4,0 m/s + attaque OK, 20 assets en 200, 0 erreur JS, 25 draw calls / ~34,6k tris.
 
 ### Étape 8 — UI/UX complète
 - [ ] HUD : barre de PV joueur, compteur d'ennemis restants, vague n°, score, meilleur score (localStorage).

@@ -94,6 +94,76 @@ body {
   letter-spacing: 0.5px;
 }
 
-.touch-btn:active {
-  background: rgba(255, 255, 255, 0.3);
+/* ------------------------------------------------------------
+   Vagues (étape 7) : bannière "VAGUE N", textes flottants +points,
+   écran game over. Le HUD complet arrive à l'étape 8.
+   ------------------------------------------------------------ */
+#wave-banner {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.8);
+  padding: 14px 42px;
+  border-radius: 14px;
+  background: rgba(20, 10, 4, 0.72);
+  border: 2px solid rgba(255, 200, 90, 0.65);
+  color: #ffd54a;
+  font: 800 clamp(26px, 5vw, 52px) system-ui, sans-serif;
+  letter-spacing: 3px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+#wave-banner.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.float-text {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  font: 700 20px system-ui, sans-serif;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.float-text.show {
+  animation: float-up 0.8s ease-out forwards;
+}
+
+@keyframes float-up {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  20% { opacity: 1; transform: translate(-50%, -70%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -160%) scale(1); }
+}
+
+#gameover-info {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, 40px);
+  padding: 18px 34px;
+  border-radius: 14px;
+  background: rgba(20, 10, 4, 0.8);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  font: 600 20px system-ui, sans-serif;
+  text-align: center;
+  line-height: 1.6;
+  z-index: 21;
+}
+
+#gameover-info b {
+  color: #ffd54a;
+  font-size: 1.3em;
+}
+
+#gameover-info .hint {
+  font-size: 0.8em;
+  opacity: 0.75;
 }
