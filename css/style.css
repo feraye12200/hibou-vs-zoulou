@@ -1,0 +1,99 @@
+/* Hibou VS Zoulou — UI de base (étape 1 : plein écran, pas de scroll) */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a0f08;
+  /* Coupe le scroll/zoom tactile et le tap-highlight mobile */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+#game-container {
+  position: fixed;
+  inset: 0;
+}
+
+#game-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ------------------------------------------------------------
+   Contrôles tactiles (étape 3) : joystick virtuel à gauche,
+   boutons attaque/esquive à droite. Construits par js/input.js.
+   Masqués automatiquement si l'écran n'est pas tactile.
+   ------------------------------------------------------------ */
+#touch-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#stick-zone {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 45%;
+  height: 60%;
+  pointer-events: auto;
+}
+
+#stick-base {
+  position: absolute;
+  display: none;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.25);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  transform: translate(-50%, -50%);
+}
+
+#stick-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  transform: translate(-50%, -50%);
+}
+
+#touch-buttons {
+  position: absolute;
+  right: 18px;
+  bottom: 26px;
+  display: flex;
+  gap: 16px;
+  pointer-events: auto;
+}
+
+.touch-btn {
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font: 700 12px system-ui, sans-serif;
+  letter-spacing: 0.5px;
+}
+
+.touch-btn:active {
+  background: rgba(255, 255, 255, 0.3);
+}

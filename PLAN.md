@@ -1,0 +1,224 @@
+# 🦉 Hibou VS Zoulou — Plan d'action du projet
+
+> Jeu de bagarre 3D en navigateur (web). Le joueur incarne **Hibou Norris** et affronte
+> des vagues croissantes de PNJ africains. Jouable sur **PC (clavier + manette)** et
+> **mobile/tablette (tactile)**, avec installation PWA à la fin.
+> Ce document est la référence du projet : on y revient à chaque étape.
+
+---
+
+## 1. Vision et fonctionnalités
+
+### Concept
+- Arène 3D fermée (style village africain / sablier / cases de combat).
+- Le joueur combat des vagues d'ennemis qui Approchent, attaquent, reculent.
+- La difficulté monte : plus d'ennemis, plus rapides, plus résistants, nouvelles variantes.
+
+### Fonctionnalités cœurs (MVP)
+1. Personnage joueur 3D (modèle `hibou-norris.glb`) : déplacement, attaque, esquive/sprint.
+2. Ennemis PNJ : IA simple (poursuite → attaque), dégâts, mort.
+3. Système de vagues avec difficulté progressive.
+4. HUD : PV du joueur, PV restants dans la vague, score, vague n°.
+5. Contrôles : clavier/souris (PC), **Gamepad API** (manette PC), **joystick virtuel + boutons** (mobile).
+6. Écrans : menu de démarrage, pause, game over, vague terminée.
+
+### Idées d'amélioration (à ajouter si le temps le permet, par ordre de valeur)
+- ⚡ **Attaque spéciale** (jauge de combo) : coup de zone qui balaie les ennemis autour du hibou.
+- 🥊 **Système de combos** : enchaîner 3 coups = coup finisher avec recul.
+- 💚 **Power-ups** dropés par les ennemis : cocotier (soin), café (vitesse), plume d'or (dégâts x2 pendant 10 s).
+- 👹 **Boss** toutes les 5 vagues : un grand "Zoulou Choc" avec plus de PV et une attaque au sol (AOE).
+- 🌪️ Variantes d'ennemis : rapide/faible, tank/lent, lanceur de projectiles (dart).
+- 🎥 Caméra dynamique : léger zoom-out quand trop d'ennemis, shake sur les coups forts.
+- 🏆 **Meilleur score** sauvegardé en `localStorage` + affiché au game over.
+- 🎨 Ambiance : particules de poussière à l'atterrissage/des coups, ciel coucher de soleil savane.
+- 🔊 Sons : coups, cris africains (voix libres de droits), musique rythmée type balafon/tambours.
+
+---
+
+## 2. Choix techniques
+
+| Sujet | Choix | Justification |
+|---|---|---|
+| Moteur 3D | **Three.js** (via CDN + importmap, pas de build au début) | Léger, gratuit, excellent sur mobile, parfait pour un mini-jeu. |
+| Langage | **JavaScript ES modules** | Simple, pas de compilation, testable directement. |
+| Serveur dev | `python -m http.server` ou serveur statique local | Les modules GLB/JS ne marchent pas en `file://`. |
+| Modèle joueur | `assets/hibou-norris.glb` (fourni) | — |
+| Modèles ennemis | **Mixamo** (animations humanoides gratuites) + modèles low-poly gratuits (Sketchfab CC0 / Kenney / Quaternius) | Quaternius propose des packs "Ultimate" gratuits (fantasmes, animaux, tribal). Sinon fallback : ennemis stylisés construits avec des primitives Three.js + animations procédurales (pas d'asset externe requis). |
+| Animations | Animations embarquées dans les GLB, ou Mixamo retargeté | Si `hibou-norris.glb` n'a pas d'animations : ajouter des animations Mixamo (idle, run, punch, hit, death) et les fusionner. |
+| Sons | Freesound.org (CC0) / sons générés en WebAudio | Pas de dépendance lourde. |
+| Contrôles manette | **Gamepad API** native | Standard, zéro dépendance. |
+| Contrôles mobile | Joystick virtuel + 2 boutons (attaque, esquive) faits main en HTML/CSS/canvas | Léger et fiable. |
+| Installation mobile | **PWA** : `manifest.json` + service worker + bouton "Installer" | Marche sur Android (Chrome) et iOS (Safari → Partager → Sur l'écran d'accueil). |
+| Tests visuels | **Firefox MCP** (navigation, console, capture, réseau) | Exigé par le cahier des charges. |
+
+### Contraintes de performance (valables sur mobile)
+- Cible : **60 fps** PC, **≥30 fps** mobile milieu de gamme.
+- Modèles low-poly (< 5 000 triangles par personnage), textures ≤ 512×512 ou compressées.
+- **Object pooling** : réutiliser les meshes d'ennemis au lieu d'en créer/détruire à chaque vague.
+- `renderer.setPixelRatio(Math.min(devicePixelRatio, 2))` (jamais plus).
+- Une seule lumière dynamique (directionnelle) + hemisphere light ; pas d'ombres dynamiques sur mobile (ou ombres basses optionnelles désactivables).
+- `InstancedMesh` pour les décorations répétées (herbe, rochers).
+- Logique avec **delta time** partout ; rendu séparé de la logique.
+- Degrade automatique : si fps moyen < 40 sur mobile → réduire pixelRatio et désactiver les particules.
+
+---
+
+## 3. Architecture du projet
+
+```
+hibou VS zoulou/
+  PLAN.md                  ← ce fichier
+  index.html               ← page du jeu + UI (HUD, menus, boutons tactiles)
+  css/
+    style.css              ← UI, joystick virtuel, responsive
+  js/
+    main.js                ← bootstrap : scène, boucle, états du jeu
+    player.js              ← Hibou Norris : modèle, animations, contrôles, dégâts
+    input.js               ← clavier + Gamepad API + tactile (couche unique d'inputs)
+    enemy.js               ← classe ennemi : stats, IA (poursuite/attaque/mort)
+    waves.js               ← définition des vagues + courbe de difficulté
+    combat.js              ← hitboxes, dégâts, recul, effets
+    camera.js              ← caméra suivi + shake
+    ui.js                  ← HUD, menus, score, écran d'installation PWA
+    audio.js               ← sons/musique (debloqué au premier clic)
+    pwa.js                 ← enregistrement du service worker + bouton install
+  assets/
+    hibou-norris.glb       ← fourni
+    models/                ← ennemis gratuits (à télécharger)
+    audio/                 ← sons CC0 (à télécharger)
+    icons/                 ← icônes PWA (192, 512)
+  sw.js                    ← service worker (cache offline)
+  manifest.json            ← manifest PWA
+```
+
+### États du jeu (machine à états simple)
+`MENU → PLAYING ⇄ PAUSED → WAVE_COMPLETE → PLAYING … → GAME_OVER → MENU`
+
+---
+
+## 4. Étapes de réalisation (procéder dans l'ordre, tester après chaque étape)
+
+### Étape 0 — Cadrage des assets ✅
+- [x] Inspecter `hibou-norris.glb` : taille, animations présentes, échelle, ossature.
+- [x] Modèles d'ennemis : décision = primitives Three.js + animations procédurales (repli prévu §6, voir `assets/NOTES.md`).
+- [x] Sons : pack CC0 "SpritePilot" déjà dans `assets/audio/` (coups, esquive, mort, slam). Cris/musique = option étape 9.
+- **Livrable** : ✅ `assets/NOTES.md` (inventaire + notes du GLB).
+
+> ⚠️ À retenir pour la suite : le GLB du hibou **n'a aucune animation** (rig Mixamo 65 joints, textures 2048², ~32k tris).
+
+### Étape 1 — Squelette technique ✅
+- [x] `index.html` + Three.js via importmap CDN (three@0.170.0, jsdelivr).
+- [x] Scène de base : ciel coucher de soleil, sol sable texturé procéduralement, hemisphere + lumière directionnelle, brouillard léger, décor (rochers/acacias en InstancedMesh).
+- [x] Boucle `requestAnimationFrame` avec delta time (clamp 0.1 s) + `preventDefault` sur les touches du jeu.
+- [x] Servi en HTTP local (`python -m http.server 8321`) et rendu vérifié.
+- **Test Firefox MCP** : ✅ capture OK (savane rendue), 0 erreur JS, canvas WebGL actif, boucle vivante.
+
+### Étape 2 — Hibou Norris dans la scène ✅
+- [x] Charger `hibou-norris.glb` (GLTFLoader), échelle ~1,7 m, pieds au sol, ajouté à la scène (`js/player.js`).
+- [x] Aucune animation dans le GLB → idle procédural (bob + respiration + balancement) ; T-pose corrigé en orientant les os en **espace monde** (`aimBoneWorld`, bras baissés, coudes pliés). Mixer prêt pour de futures anims Mixamo.
+- [x] Orientation : le rig regarde +Z → rotation 180° pour faire face à l'axe de jeu (-Z).
+- [x] Caméra 3e personne avec lerp doux (`js/camera.js`).
+- **Test Firefox MCP** : ✅ pose debout naturelle, dos à la caméra, bonne échelle ; 0 erreur JS ; 5 draw calls / ~34k tris.
+- ℹ️ Rappel : « Hibou » est le **nom du personnage humain** (pas un hibou animal).
+
+### Étape 3 — Contrôles (PC puis mobile) ✅
+- [x] Clavier : ZQSD/WASD/flèches (via `e.code` = position physique → AZERTY et QWERTY couverts), J/clic = attaque, K/espace = esquive, Échap/P = pause.
+- [x] Gamepad API : stick gauche = déplacement (deadzone 0.2), A = attaque, B = esquive, Start = pause ; événements `gamepadconnected`/`disconnected`.
+- [x] Tactile : joystick virtuel (moitié gauche, apparaît sous le doigt) + boutons ATTAQUE/ESQUIVE (droite), visibilité auto selon l'écran (`?touch=1` force l'affichage pour les tests).
+- [x] Couche `input.js` unique → actions (move, attack, dodge, pause) ; les sources sont combinées par amplitude max (tactile > manette > clavier).
+- **Test Firefox MCP** : ✅ clavier (vecteurs move + fronts montants consommés une seule fois), tactile synthétique (joystick diagonal clampé, reset au relâchement, boutons), capture 844×390, 0 erreur JS. Manette non testée (pas de hardware) — chemin de code standard Gamepad API.
+
+### Étape 4 — Déplacement et feel ✅
+- [x] Déplacement relatif à la caméra : direction projetée du regard caméra sur le plan XZ, avant/arrière/gauche/droite relatifs (`player.js` `updatePlayer`).
+- [x] Animation run procédurale : bob vertical prononcé + lean avant (8°) + oscillation latérale (balancement épaules) ; idle conservé à l'arrêt. Rotation fluide vers la direction (lerp angulaire, plus courte route, 12 rad/s).
+- [x] Limites de l'arène : clamp radial `ARENA_RADIUS = 18 m` (projection sur le cercle, pas de blocage dur).
+- [x] Sprint : Shift maintenu (PC) ou R1/R2/LB (manette) → 6,5 m/s vs 4 m/s marche. Pas de bouton tactile dédié.
+- [x] Esquive : K/espace/B → dash 12 m/s dans la direction du mouvement (ou vers l'avant si immobile), durée 0,25 s, cooldown 0,6 s.
+- [x] Ralentissement progressif sans input (amortissement exponentiel).
+- **Test Firefox MCP** : ✅ marche 4 m/s, sprint 6,5 m/s, esquive 12 m/s + cooldown, clamp arène à 18 m, rotation fluide vers la direction, 0 erreur JS, 5 draw calls / ~34k tris.
+
+### Étape 5 — Combat du joueur
+- [ ] Attaque : animation + hitbox avant devanette (AABB/sphère), dégâts, petit recul ennemi.
+- [ ] Feedback visuel : flash rouge sur l'ennemi touché, particule d'impact, shake caméra léger.
+- [ ] Son d'impact (débloqué au premier tap/clic).
+- **Test** : coups qui "clament", feedback clair.
+
+### Étape 6 — Ennemis et IA
+- [ ] Classe `Enemy` : stats (PV, vitesse, dégâts, portée), modèle, animation.
+- [ ] IA simple : état POURSUIT (vers joueur) → état ATTAQUE (dans la portée, cooldown) → état RECULE brièvement après frappe.
+- [ ] Éviter l'empilement : séparation légère entre ennemis (boids simplifié).
+- [ ] Mort : animation/scale down + pooling du mesh.
+- **Test** : 3 ennemis qui traquent et attaquent proprement.
+
+### Étape 7 — Vagues et difficulté
+- [ ] `waves.js` : table de vagues (nombre, PV, vitesse, dégâts, types débloqués).
+- [ ] Courbe de difficulté : v1 : 3 lents → v5 : 8 variés + premier boss → croissance exponentielle douce ensuite.
+- [ ] Spawn en bord d'arène, vague suivante après X secondes avec bannière "VAGUE N".
+- [ ] Score : +points par kill, bonus combo.
+- **Test** : une session complète jouable de la vague 1 à la mort.
+
+### Étape 8 — UI/UX complète
+- [ ] HUD : barre de PV joueur, compteur d'ennemis restants, vague n°, score, meilleur score (localStorage).
+- [ ] Écrans : menu titre (nom du jeu + hibou), pause, game over (score + rejouer).
+- [ ] Responsive : UI lisible en 16:9, portrait tablette, mobile.
+- **Test Firefox MCP** : captures en plusieurs tailles de fenêtre (desktop + mobile).
+
+### Étape 9 — Audio
+- [ ] `audio.js` : sons d'impact, cris, mort, musique de fond en boucle.
+- [ ] Débloquer l'AudioContext au premier interaction (règle navigateurs).
+- [ ] Bouton mute dans le HUD.
+
+### Étape 10 — Optimisation performances
+- [ ] Audit : nombre de draw calls, taille des GLB, textures.
+- [ ] Compression des modèles si besoin (gltf-transform / draco).
+- [ ] Object pooling ennemis + décorations en InstancedMesh.
+- [ ] Réglage automatique de la qualité (détection mobile → pixelRatio 1.5, pas d'ombres).
+- [ ] Mesurer avec le moniteur FPS intégré + Firefox devtools (Firefox MCP).
+- **Objectif** : 60 fps PC / ≥30 fps mobile simulé.
+
+### Étape 11 — PWA "Installer"
+- [ ] `manifest.json` (nom, icônes, display: fullscreen, orientation landscape).
+- [ ] `sw.js` : cache des assets (jeu jouable hors-ligne après 1re visite).
+- [ ] Bouton **"📱 Installer"** : capter l'événement `beforeinstallprompt` (Android/desktop) ; afficher des instructions iOS si non supporté.
+- [ ] Lancer le jeu en plein écran sur mobile.
+- **Test** : Lighthouse PWA + installation réelle sur téléphone si possible.
+
+### Étape 12 — Polish final
+- [ ] Équilibrage difficulté (playtest, ajuster la table des vagues).
+- [ ] Idées bonus si temps : power-ups, boss, attaques spéciales (voir section 1).
+- [ ] Petit écran de crédits (assets gratuits utilisés).
+- [ ] Relecture du code, nettoyage, commentaires.
+
+---
+
+## 5. Protocole de test (Firefox MCP)
+
+À chaque étape, après lancement du serveur local :
+1. Ouvrir `http://localhost:PORT` via Firefox MCP.
+2. **Capture visuelle** : vérifier rendu 3D, UI, lisibilité.
+3. **Console** : zéro erreur JS.
+4. **Réseau** : tous les assets (GLB, sons) chargés en 200.
+5. Émulation mobile : redimensionner la fenêtre / user agent tactile pour valider les contrôles tactiles et le responsive.
+
+---
+
+## 6. Risques et points d'attention
+
+| Risque | Parade |
+|---|---|
+| `hibou-norris.glb` sans animations | Ajouter des animations Mixamo humanoides et les fusionner dans le mixer. |
+| Modèles ennemis gratuits incompatibles (ossature) | Utiliser des modèles sans squelette + animations procédurales (bob, tilt, saut) — suffisant pour un style arcade. |
+| Performances mobile insuffisantes | Dégradation automatique qualité + pooling + low-poly dès le départ. |
+| Audio bloqué par le navigateur | Débloquer au premier geste utilisateur (obligatoire). |
+| PWA iOS limité | Bouton install + instructions manuelles "Ajouter à l'écran d'accueil". |
+| Navigateur qui vole les touches | `preventDefault` sur toutes les touches du jeu (déjà prévu étape 1). |
+
+---
+
+## 7. Définition de "terminé"
+
+- ✅ Une session complète : menu → vagues → game over → rejouer, sans plantage.
+- ✅ Jouable clavier, manette et tactile.
+- ✅ 60 fps PC, ≥30 fps mobile.
+- ✅ Bouton "Installer" fonctionnel (PWA).
+- ✅ Tests visuels validés via Firefox MCP.
