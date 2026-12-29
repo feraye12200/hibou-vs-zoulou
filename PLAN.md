@@ -108,7 +108,7 @@ hibou VS zoulou/
 
 > 📦 **Dépôt Git** : [github.com/feraye12200/hibou-vs-zoulou](https://github.com/feraye12200/hibou-vs-zoulou) (public, branche `main`). Commit initial = étapes 0→4. Penser à commiter/pousser à la fin de chaque étape.
 >
-> ▶️ **Reprendre à l'étape 6 — Ennemis et IA.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
+> ▶️ **Reprendre à l'étape 7 — Vagues et difficulté.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
 
 ### Étape 1 — Squelette technique ✅
 - [x] `index.html` + Three.js via importmap CDN (three@0.170.0, jsdelivr).
@@ -150,12 +150,14 @@ hibou VS zoulou/
 - ℹ️ Bug corrigé en cours de route : `input` jamais passé à `createPlayerCombat` → `ReferenceError` chaque frame (coup inoffensif). Signature corrigée : `createPlayerCombat(player, input, effects, cameraShake)`.
 - **Test Firefox MCP** : ✅ coup déclenché (clavier J, clic, bouton tactile ATTAQUE), cible factice touchée 25 dégâts + recul directionnel, cibles derrière/à 5 m/sur le côté NON touchées (cône validé), re-appui pendant le coup ignoré, 2e attaque après cooldown OK, particules (16 vivantes → 0 en ~0,6 s), jitter caméra 0,46 m pendant l'impact, 6 ogg chargés, 0 erreur JS, régression marche 4 m/s + esquive OK, capture d'impact validée.
 
-### Étape 6 — Ennemis et IA
-- [ ] Classe `Enemy` : stats (PV, vitesse, dégâts, portée), modèle, animation.
-- [ ] IA simple : état POURSUIT (vers joueur) → état ATTAQUE (dans la portée, cooldown) → état RECULE brièvement après frappe.
-- [ ] Éviter l'empilement : séparation légère entre ennemis (boids simplifié).
-- [ ] Mort : animation/scale down + pooling du mesh.
-- **Test** : 3 ennemis qui traquent et attaquent proprement.
+### Étape 6 — Ennemis et IA ✅
+- [x] Classe `Enemy` (`js/enemy.js`) : stats (50 PV, 2,6 m/s, 10 dégâts, portée 1,8 m, cooldown 1,4 s), modèle low-poly en primitives (torse, tête, bandeau, bras/jambes sur pivots, lance) + animation procédurale (marche, poses armé/frappe, chute de mort).
+- [x] IA simple : POURSUIT → ATTAQUE (armé 0,4 s télégraphié → frappe 0,12 s avec bond → retour 0,3 s) → RECULE 0,5 s → cooldown. Facing figé pendant l'armé (engagement lisible).
+- [x] Éviter l'empilement : séparation par paires ennemis-ennemis + poussée contre le joueur, clamp radial arène.
+- [x] Mort : chute sur le dos + scale down sur 0,7 s, puis **pooling** (le manager réutilise les meshes, `active`/`pool`).
+- [x] Intégration : 3 ennemis spawnés en couronne, `combat.setTargets(enemies.active)` (contrat duck-typé de l'étape 5 respecté), PV joueur minimaux (`hp=100`, pas de game over avant l'étape 7), **invulnérabilité pendant l'esquive**, flash rouge + son `enemy-hit` à l'impact joueur.
+- ℹ️ Bug de test (pas de code) : régression marche initialement « ratée » car le test envoyait `KeyZ` alors que `input.js` mappe `e.code` physique (`KeyW` = Z sur AZERTY) — rebasculé sur `KeyW`, marche OK.
+- **Test Firefox MCP** : ✅ poursuite mesurée 2,6 m/s, ennemis qui attaquent le joueur (30 dégâts = 3 coups × 10), coup du joueur sur vrai ennemi = 25 dégâts + recul (z : 0,3 → -1,2), mort → `dying` → recyclé (actifs 3→2, pool 1), séparation OK (dist min 2,15 m > 1,1 m), marche 4 m/s toujours OK, 8 assets en 200, 6 draw calls / ~34k tris, 0 erreur JS. Captures pixel-perfect (hook `toDataURL` post-render) validées : flash rouge + particules à l'impact, chute + scale down à la mort.
 
 ### Étape 7 — Vagues et difficulté
 - [ ] `waves.js` : table de vagues (nombre, PV, vitesse, dégâts, types débloqués).

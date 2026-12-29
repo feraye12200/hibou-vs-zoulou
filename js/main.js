@@ -1,10 +1,13 @@
 // ============================================================
 // Hibou VS Zoulou — main.js
-// Étape 4 : déplacement, run/idle, rotation fluide, arène,
-// sprint et esquive.
+// Étape 6 : ennemis et IA — 3 Zoulou qui traquent et attaquent
+// le joueur (js/enemy.js), dégâts au joueur (PV minimaux, le HUD
+// et le game over arrivent aux étapes 7-8).
 // (Étape 1 ✅ : scène savane, boucle, delta time.
 //  Étape 2 ✅ : Hibou Norris + caméra 3e personne.
-//  Étape 3 ✅ : inputs clavier/manette/tactile.)
+//  Étape 3 ✅ : inputs clavier/manette/tactile.
+//  Étape 4 ✅ : déplacement, sprint, esquive.
+//  Étape 5 ✅ : combat du joueur.)
 // ============================================================
 import * as THREE from 'three';
 import { createPlayer, updatePlayer, cachePlayerBase } from './player.js';
@@ -12,6 +15,7 @@ import { createFollowCamera } from './camera.js';
 import { createInput } from './input.js';
 import { createCombatEffects, createPlayerCombat } from './combat.js';
 import { createAudio } from './audio.js';
+import { createEnemyManager } from './enemy.js';
 
 // ------------------------------------------------------------
 // 1. Bloquer les raccourcis navigateur sur les touches du jeu
@@ -194,8 +198,27 @@ const audio = createAudio();
 let combat = null; // initialisé dès que le joueur est chargé
 const effects = createCombatEffects(scene);
 
+// ------------------------------------------------------------
+// 8quater. Ennemis (étape 6) : manager + pooling
+// ------------------------------------------------------------
+const enemies = createEnemyManager(scene, {
+  /** Un ennemi a porté un coup au joueur. */
+  onPlayerHit(dmg, dir) {
+    if (!player) return;
+    player.hp = Math.max(0, player.hp - dmg);
+    // Feedback : particules + shake + son (pas de game over avant l'étape 7)
+    const hitPos = player.model.position.clone();
+    hitPos.y = 1.2;
+    effects.burst(hitPos, 10, 0xd9342b, 3);
+    followCam?.shake(0.2, 0.1);
+    window.__game?.audio?.play('enemy-hit', 0.9);
+  },
+  /** Un ennemi est mort (score + vague : étape 7). */
+  onKill() { /* hook pour l'étape 7 (score) */ },
+});
+
 // Exposé pour le debug (tests Firefox MCP)
-window.__game = { scene, camera, renderer, input, audio, effects };
+window.__game = { scene, camera, renderer, input, audio, effects, enemies };
 
 // ------------------------------------------------------------
 // 9. Joueur : chargement asynchrone du GLB Hibou Norris
@@ -205,11 +228,24 @@ let followCam = null;
 
 createPlayer(scene).then((p) => {
   cachePlayerBase(p);
+  p.hp = 100; // PV minimaux (HUD + game over : étapes 7-8)
+  p.maxHp = 100;
+  p.radius = 0.4; // rayon du corps (séparation ennemis + hitbox)
   player = p;
   window.__game.player = player;
   followCam = createFollowCamera(camera, p.model);
   combat = createPlayerCombat(p, input, effects, followCam);
   window.__game.combat = combat; // debug (tests Firefox MCP)
+
+  // --- Test étape 6 : 3 ennemis en couronne dans l'arène ---
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    const r = ARENA_RADIUS - 3;
+    enemies.spawn(Math.cos(angle) * r, Math.sin(angle) * r);
+  }
+  // Les ennemis deviennent les cibles du coup du joueur (étape 5)
+  combat.setTargets(enemies.active);
+
   console.log('Hibou Norris chargé !',
     `${p.clips.length} animation(s) dans le GLB`);
 }).catch((err) => {
@@ -235,6 +271,8 @@ function animate() {
     updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
     // Coup du joueur : hitbox, dégâts, feedback (étape 5)
     if (combat) combat.update(dt);
+    // Ennemis : IA poursuite/attaque/recul, séparation, mort (étape 6)
+    enemies.update(dt, player, ARENA_RADIUS);
     effects.update(dt);
     if (player.mixer) player.mixer.update(dt);
     if (followCam) followCam.update(dt);
