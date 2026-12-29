@@ -95,8 +95,7 @@ body {
 }
 
 /* ------------------------------------------------------------
-   Vagues (étape 7) : bannière "VAGUE N", textes flottants +points,
-   écran game over. Le HUD complet arrive à l'étape 8.
+   Vagues (étape 7) : bannière "VAGUE N" + textes flottants +points.
    ------------------------------------------------------------ */
 #wave-banner {
   position: fixed;
@@ -142,28 +141,332 @@ body {
   100% { opacity: 0; transform: translate(-50%, -160%) scale(1); }
 }
 
-#gameover-info {
+/* ------------------------------------------------------------
+   HUD (étape 8) : PV à gauche, vague + ennemis au centre,
+   score/record/combo à droite, bouton pause. Lisible en 16:9,
+   portrait tablette et mobile (clamp + media queries plus bas).
+   ------------------------------------------------------------ */
+#hud {
   position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, 40px);
-  padding: 18px 34px;
-  border-radius: 14px;
-  background: rgba(20, 10, 4, 0.8);
-  border: 2px solid rgba(255, 255, 255, 0.3);
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: clamp(8px, 2vw, 18px) clamp(10px, 2.5vw, 24px);
+  pointer-events: none;
+  z-index: 12;
+  font-family: system-ui, sans-serif;
+}
+
+#hud.hidden {
+  display: none;
+}
+
+#hud-left,
+#hud-center,
+#hud-right {
+  display: flex;
+  flex-direction: column;
+}
+
+#hud-center {
+  align-items: center;
+}
+
+#hud-right {
+  align-items: flex-end;
+}
+
+/* Barre de PV */
+#hp-bar {
+  position: relative;
+  width: clamp(140px, 24vw, 280px);
+  height: clamp(18px, 3vw, 26px);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+
+#hp-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #7ee06a, #3fae3a);
+  transition: width 0.15s ease;
+}
+
+#hp-fill.low {
+  background: linear-gradient(180deg, #ff7a5c, #d9342b);
+}
+
+#hp-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: #fff;
-  font: 600 20px system-ui, sans-serif;
-  text-align: center;
-  line-height: 1.6;
-  z-index: 21;
+  font-size: clamp(11px, 1.8vw, 15px);
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
-#gameover-info b {
+/* Vague + ennemis restants */
+#wave-label {
   color: #ffd54a;
-  font-size: 1.3em;
+  font-size: clamp(14px, 2.6vw, 22px);
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
 }
 
-#gameover-info .hint {
-  font-size: 0.8em;
-  opacity: 0.75;
+#enemies-label {
+  margin-top: 2px;
+  color: #fff;
+  font-size: clamp(12px, 2.2vw, 18px);
+  font-weight: 600;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* Score + record + combo */
+#score-value {
+  color: #fff;
+  font-size: clamp(18px, 3.4vw, 30px);
+  font-weight: 800;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+
+#best-value {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: clamp(11px, 2vw, 15px);
+  font-weight: 600;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+#combo-label {
+  margin-top: 2px;
+  color: #ff9d3c;
+  font-size: clamp(12px, 2.2vw, 17px);
+  font-weight: 800;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+#combo-label.show {
+  opacity: 1;
+}
+
+/* Bouton pause (toujours visible, utile au tactile) */
+#pause-btn {
+  pointer-events: auto;
+  position: fixed;
+  top: clamp(52px, 9vw, 76px);
+  right: clamp(10px, 2.5vw, 24px);
+  width: clamp(38px, 6vw, 48px);
+  height: clamp(38px, 6vw, 48px);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: clamp(16px, 2.6vw, 20px);
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------
+   Écrans (étape 8) : menu titre, pause, game over.
+   Cartes centrées, lisibles du mobile au desktop.
+   ------------------------------------------------------------ */
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, rgba(30, 14, 4, 0.55), rgba(12, 6, 2, 0.85));
+  z-index: 30;
+}
+
+.screen.hidden {
+  display: none;
+}
+
+.screen-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 2vh, 18px);
+  width: min(560px, 94vw);
+  max-height: 94vh;
+  padding: clamp(18px, 4vh, 40px) clamp(18px, 4vw, 44px);
+  border-radius: 18px;
+  background: rgba(24, 12, 5, 0.88);
+  border: 2px solid rgba(255, 200, 90, 0.5);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-family: system-ui, sans-serif;
+  text-align: center;
+  overflow-y: auto;
+}
+
+.title-owl {
+  font-size: clamp(48px, 10vw, 84px);
+  line-height: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+
+.title {
+  color: #ffd54a;
+  font-size: clamp(26px, 6vw, 48px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+.title-small {
+  font-size: clamp(22px, 5vw, 36px);
+}
+
+.title-vs {
+  color: #ff7a5c;
+  font-size: 0.7em;
+}
+
+.subtitle {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: clamp(13px, 2.6vw, 17px);
+}
+
+.btn {
+  padding: clamp(10px, 2vh, 14px) clamp(26px, 6vw, 44px);
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: 800 clamp(15px, 3vw, 20px) system-ui, sans-serif;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.btn:active {
+  transform: scale(0.96);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #f4b13c, #d97e1e);
+  border-color: rgba(255, 230, 170, 0.7);
+  color: #2a1503;
+  box-shadow: 0 4px 16px rgba(244, 177, 60, 0.35);
+}
+
+#menu-best {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: clamp(13px, 2.4vw, 16px);
+  font-weight: 600;
+}
+
+.controls-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: clamp(10px, 2vw, 13px);
+}
+
+/* Game over */
+.gameover-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: clamp(13px, 2.6vw, 17px);
+}
+
+.stat-row b {
+  color: #ffd54a;
+}
+
+.stat-row.record {
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.stat-row.record.is-record {
+  color: #ffd54a;
+  font-weight: 800;
+  animation: record-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes record-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.05); }
+}
+
+.hint {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: clamp(11px, 2vw, 13px);
+}
+
+/* ------------------------------------------------------------
+   Responsive (étape 8) : masque l'UI tactile sur les écrans de
+   jeu-hors-jeu ; compacte le HUD en portrait mobile.
+   ------------------------------------------------------------ */
+body.in-menu #touch-ui {
+  display: none;
+}
+
+/* Portrait mobile étroit : HUD en une ligne compacte */
+@media (max-width: 480px) and (orientation: portrait) {
+  #hud {
+    padding: 8px 10px;
+  }
+
+  #hp-bar {
+    width: 120px;
+    height: 16px;
+  }
+
+  #pause-btn {
+    top: 48px;
+  }
+
+  .screen-card {
+    gap: 10px;
+    padding: 16px 14px;
+  }
+
+  .controls-hint span:nth-child(2) {
+    display: none; /* hint manette inutile sur mobile */
+  }
+}
+
+/* Très petit écran en paysage (mobile allongé) : on compacte */
+@media (max-height: 420px) {
+  .title-owl {
+    font-size: 40px;
+  }
+
+  .screen-card {
+    gap: 8px;
+    padding: 12px 18px;
+  }
+
+  .controls-hint {
+    display: none;
+  }
 }

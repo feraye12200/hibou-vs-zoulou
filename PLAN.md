@@ -108,7 +108,7 @@ hibou VS zoulou/
 
 > 📦 **Dépôt Git** : [github.com/feraye12200/hibou-vs-zoulou](https://github.com/feraye12200/hibou-vs-zoulou) (public, branche `main`). Commit initial = étapes 0→4. Penser à commiter/pousser à la fin de chaque étape.
 >
-> ▶️ **Reprendre à l'étape 7 — Vagues et difficulté.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
+> ▶️ **Reprendre à l'étape 9 — Audio.** Serveur local : `python -m http.server 8321` dans la racine du projet ; test via Firefox MCP (`firefox --marionette --remote-debugging-port=9222`).
 
 ### Étape 1 — Squelette technique ✅
 - [x] `index.html` + Three.js via importmap CDN (three@0.170.0, jsdelivr).
@@ -169,11 +169,13 @@ hibou VS zoulou/
 - ℹ️ Le HUD complet (barre de PV, compteur) reste à l'étape 8 — la bannière et le game over sont en DOM minimal pour l'instant.
 - **Test Firefox MCP** : ✅ vague 1 (3 lents) → inter-vague → vague 2 (4+2 rapides) → … → vague 5 avec boss (scale 1,6, 420 PV, bannière BOSS), combo mesuré 100→125→150, score 6430 en session test, lanceur qui tire (dart inflige 9 dégâts), game over réel + record `localStorage` (375) + touche R rejoue (vague 1, PV restaurés), régression marche 4,0 m/s + attaque OK, 20 assets en 200, 0 erreur JS, 25 draw calls / ~34,6k tris.
 
-### Étape 8 — UI/UX complète
-- [ ] HUD : barre de PV joueur, compteur d'ennemis restants, vague n°, score, meilleur score (localStorage).
-- [ ] Écrans : menu titre (nom du jeu + hibou), pause, game over (score + rejouer).
-- [ ] Responsive : UI lisible en 16:9, portrait tablette, mobile.
-- **Test Firefox MCP** : captures en plusieurs tailles de fenêtre (desktop + mobile).
+### Étape 8 — UI/UX complète ✅
+- [x] HUD (`js/ui.js` + markup dans `index.html`) : barre de PV (verte → rouge ≤ 30 %), compteur d'ennemis restants (vivants + à spawn), vague n°, score, meilleur score (localStorage), indicateur combo 🔥 ; écriture DOM uniquement au changement de valeur (perf mobile).
+- [x] Écrans : menu titre (🦉 + nom du jeu + record + hints contrôles, bouton JOUER ou Entrée), pause (REPRENDRE / RECOMMENCER, bascule Échap/P/Start/bouton ⏸ du HUD, pause aussi possible en inter-vague), game over (score + vague atteinte + record animé si battu, REJOUER ou R).
+- [x] Machine à états mise à jour : `menu → playing ⇄ paused → gameover → jeu` ; UI tactile masquée sur les écrans hors-jeu (`body.in-menu`).
+- [x] Responsive : `clamp()` partout + media queries portrait mobile étroit et paysage très bas ; HUD compact sans chevauchement.
+- ℹ️ Bug corrigé en cours de route : une touche pause pressée pendant le menu/game over restait **en file** dans `input.js` et se déclenchait juste après le redémarrage (partie en pause immédiate) → purge `input.consumePause()` dans `startGame`/`restartGame` + restauration de l'état pré-pause (`prePauseState`).
+- **Test Firefox MCP** : ✅ captures 1280×720 (menu, HUD en jeu, pause, game over), 820×1180 portrait tablette, 390×844 mobile avec `?touch=1` (HUD compact + boutons tactiles visibles) ; flux complet validé (JOUER → vague 1 → pause/reprise → mort → game over → R rejoue), combo mesuré ×1,25 au score (100+125=225) + label 🔥 COMBO ×2, record `localStorage` affiché au menu et au game over, bouton ⏸ et REPRENDRE fonctionnels, 21 assets en 200, 0 erreur JS.
 
 ### Étape 9 — Audio
 - [ ] `audio.js` : sons d'impact, cris, mort, musique de fond en boucle.

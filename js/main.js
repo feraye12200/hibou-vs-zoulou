@@ -1,5 +1,8 @@
 // ============================================================
 // Hibou VS Zoulou — main.js
+// Étape 8 : UI/UX complète — js/ui.js (HUD : PV, ennemis restants,
+// vague, score, record, combo ; écrans menu titre, pause, game over).
+// Machine à états : MENU → PLAYING ⇄ PAUSED → GAME_OVER → MENU/jeu.
 // Étape 7 : vagues et difficulté — js/waves.js (table de vagues,
 // croissance exponentielle, variantes), spawn en couronne en bord
 // d'arène, bannière "VAGUE N", score + combo, game over + rejouer.
@@ -8,7 +11,8 @@
 //  Étape 3 ✅ : inputs clavier/manette/tactile.
 //  Étape 4 ✅ : déplacement, sprint, esquive.
 //  Étape 5 ✅ : combat du joueur.
-//  Étape 6 ✅ : ennemis et IA.)
+//  Étape 6 ✅ : ennemis et IA.
+//  Étape 7 ✅ : vagues et difficulté.)
 // ============================================================
 import * as THREE from 'three';
 import { createPlayer, updatePlayer, cachePlayerBase } from './player.js';
@@ -17,6 +21,7 @@ import { createInput } from './input.js';
 import { createCombatEffects, createPlayerCombat } from './combat.js';
 import { createAudio } from './audio.js';
 import { createEnemyManager } from './enemy.js';
+import { createUI } from './ui.js';
 import { getWave, statsForType, ENEMY_TYPES, createScore, ENDLESS } from './waves.js';
 
 // ------------------------------------------------------------
@@ -233,16 +238,26 @@ const enemies = createEnemyManager(scene, {
 const score = createScore();
 
 // ------------------------------------------------------------
+// 8septies. UI (étape 8) : HUD + écrans menu/pause/game over
+// ------------------------------------------------------------
+const ui = createUI({
+  onPlay: startGame,
+  onResume: togglePause,
+  onRestart: restartGame,
+  onPauseToggle: togglePause,
+});
+
+// ------------------------------------------------------------
 // 8sexies. Vagues (étape 7) : états, spawn en couronne, bannière
 // ------------------------------------------------------------
-let gameState = 'playing'; // 'playing' | 'interwave' | 'gameover'
+let gameState = 'menu'; // 'menu' | 'playing' | 'interwave' | 'paused' | 'gameover'
 let currentWave = 0;
 let waveDef = null;
 let spawnQueue = []; // ennemis à spawn (consommé progressivement)
 let spawnTimer = 0;
 let interTimer = 0; // compte à rebours avant la vague suivante
 
-// Bannière DOM "VAGUE N" (le HUD complet arrive à l'étape 8)
+// Bannière DOM "VAGUE N" (le HUD complet est géré par js/ui.js)
 const banner = document.createElement('div');
 banner.id = 'wave-banner';
 document.body.appendChild(banner);
@@ -331,19 +346,15 @@ function onWaveComplete() {
   window.__game?.audio?.play('dodge', 0.7, 0.8); // petit jingle de réussite
 }
 
-/** Game over (étape 7) : sauvegarde du meilleur score + écran. */
+/** Game over (étape 8) : sauvegarde du record + écran game over. */
 function triggerGameOver() {
   if (gameState === 'gameover') return;
   gameState = 'gameover';
   const isRecord = score.saveBest();
-  showBanner('💀 GAME OVER', 999);
-  const info = document.createElement('div');
-  info.id = 'gameover-info';
-  info.innerHTML =
-    `Score : <b>${score.score}</b>` +
-    (isRecord ? ' 🏆 nouveau record !' : ` — record : ${score.best}`) +
-    `<br><span class="hint">Appuie sur R pour rejouer</span>`;
-  document.body.appendChild(info);
+  banner.classList.remove('show');
+  bannerTimer = 0;
+  ui.setGameOver({ score: score.score, best: score.best, isRecord, wave: currentWave });
+  ui.showScreen('gameover');
 }
 
 /** Rejouer : remise à zéro complète (ennemis, darts, score, vagues). */
@@ -359,19 +370,45 @@ function restartGame() {
     player.hp = player.maxHp;
     player.model.position.set(0, 0, 0);
   }
-  document.getElementById('gameover-info')?.remove();
   banner.classList.remove('show');
+  bannerTimer = 0;
+  input.consumePause(); // purge une pause mise en file pendant le game over
+  ui.showScreen(null);
+  ui.setHudVisible(true);
   gameState = 'playing';
   startWave(1);
 }
 
-// Touche R = rejouer (game over)
+/** Démarre la partie depuis le menu titre (étape 8). */
+function startGame() {
+  input.consumePause(); // purge une pause mise en file pendant le menu
+  ui.showScreen(null);
+  ui.setHudVisible(true);
+  gameState = 'playing';
+  startWave(1);
+}
+
+/** Bascule pause/reprise (Échap/P/Start ou bouton ⏸ du HUD). */
+let prePauseState = 'playing'; // état repris après dépause (playing ou interwave)
+function togglePause() {
+  if (gameState === 'playing' || gameState === 'interwave') {
+    prePauseState = gameState;
+    gameState = 'paused';
+    ui.showScreen('pause');
+  } else if (gameState === 'paused') {
+    gameState = prePauseState;
+    ui.showScreen(null);
+  }
+}
+
+// Touche R = rejouer (game over) ; Entrée = jouer (menu titre)
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && gameState === 'gameover') restartGame();
+  if (e.code === 'Enter' && gameState === 'menu') startGame();
 });
 
 // Exposé pour le debug (tests Firefox MCP)
-window.__game = { scene, camera, renderer, input, audio, effects, enemies, score,
+window.__game = { scene, camera, renderer, input, audio, effects, enemies, score, ui,
   get state() { return gameState; },
   get wave() { return currentWave; },
   get waveDef() { return waveDef; },
@@ -398,8 +435,9 @@ createPlayer(scene).then((p) => {
   // Les ennemis deviennent les cibles du coup du joueur (étape 5)
   combat.setTargets(enemies.active);
 
-  // --- Étape 7 : démarrage de la partie — vague 1 ---
-  startWave(1);
+  // --- Étape 8 : menu titre affiché, la partie démarre au clic JOUER ---
+  ui.setMenuBest(score.best);
+  ui.showScreen('menu');
 
   console.log('Hibou Norris chargé !',
     `${p.clips.length} animation(s) dans le GLB`);
@@ -422,9 +460,13 @@ function animate() {
   input.update();
 
   if (player) {
-    const frozen = gameState === 'gameover';
+    // Pause (Échap/P/Start ou bouton ⏸) : bascule pendant le jeu ou la pause
+    if ((gameState === 'playing' || gameState === 'interwave' || gameState === 'paused')
+        && input.consumePause()) {
+      togglePause();
+    }
 
-    if (!frozen) {
+    if (gameState === 'playing') {
       // Déplacement, rotation, esquive (étape 4)
       updatePlayer(player, input, camera, dt, ARENA_RADIUS, { attacking: combat?.attacking });
       // Coup du joueur : hitbox, dégâts, feedback (étape 5)
@@ -449,6 +491,12 @@ function animate() {
         }
       }
     }
+
+    // --- HUD (étape 8) : PV, vague, ennemis restants, score/record/combo ---
+    ui.setHP(player.hp, player.maxHp);
+    ui.setWave(currentWave || 1);
+    ui.setEnemies(enemies.aliveCount + spawnQueue.length);
+    ui.setScore(score.score, score.best, score.combo);
 
     effects.update(dt);
     if (player.mixer) player.mixer.update(dt);
