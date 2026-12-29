@@ -3,25 +3,29 @@
 // Étape 5 : coup du joueur — animation procédurale, hitbox
 // en avant du hibou, dégâts, recul, flash rouge, particules
 // d'impact et shake caméra.
+// Amélioration (post-étape 8) : le coup est devenu une ÉNORME
+// GIFLE — les vrais bras du rig Mixamo balayent un grand cross
+// (armé → clash → retour) par-dessus la torsion du buste.
 //
 // Principe : les ennemis (étape 6) seront des cibles "duck-typées"
 //   { model, position, health, takeHit(damage, dir), isDead, ... }
 // Le combat ne dépend donc pas de la classe Enemy.
 // ============================================================
 import * as THREE from 'three';
+import { boneAimQuat } from './player.js';
 
-// --- Réglages du coup (étape 5) ---
+// --- Réglages du coup : la gifle (étape 5, améliorée post-étape 8) ---
 export const ATTACK = {
   DAMAGE: 25, // PV infligés par un coup (ennemi de base ~50 PV → 3 coups, étape 6/7)
   RANGE: 2.0, // m — distance max du point d'impact au centre de l'ennemi
   HALF_ANGLE: Math.PI / 3, // ±60° devant le hibou = cône de frappe
-  WINDUP: 0.12, // s — phase d'armé (le bras recule)
-  ACTIVE: 0.10, // s — fenêtre où la hitbox est active
-  RECOVER: 0.22, // s — retour à la position de repos
-  COOLDOWN: 0.45, // s entre deux attaques (>= durée totale)
+  WINDUP: 0.18, // s — armé : le bras se retire EN ARRIÈRE (anticipation lisible)
+  ACTIVE: 0.12, // s — fenêtre où la hitbox est active (le balayage claque)
+  RECOVER: 0.30, // s — retour à la position de repos (bras qui retombent)
+  COOLDOWN: 0.65, // s entre deux gifles (>= durée totale)
   KNOCKBACK: 3.5, // m/s — recul appliqué à l'ennemi touché
-  LUNGE: 2.2, // m/s — petit pas en avant du hibou pendant le coup
-  HITSTOP: 0.05, // s — micro-suspension à l'impact (feel)
+  LUNGE: 2.6, // m/s — pas en avant du hibou pendant la gifle
+  HITSTOP: 0.08, // s — micro-suspension à l'impact (feel « la gifle claque »)
 };
 
 const TOTAL = ATTACK.WINDUP + ATTACK.ACTIVE + ATTACK.RECOVER;
@@ -133,8 +137,39 @@ export function createCombatEffects(scene) {
 }
 
 // ------------------------------------------------------------
-// Animation du coup : oscillation du modèle (pas d'anim Mixamo)
+// Animation de la gifle
+// 1) Buste : torsion ample (oscillation du modèle, comme avant)
+// 2) Bras : les vrais os Mixamo balayent un grand cross-body —
+//    armé (bras retiré derrière la tête) → clash (balayage avant
+//    vers la gauche, paume ouverte) → retour. Les cibles de pose
+//    sont calculées une fois au déclenchement (modèle au repos),
+//    puis interpolées (slerp) à chaque frame.
 // ------------------------------------------------------------
+
+/**
+ * Directions (espace modèle : avant = +Z, droite du hibou = -X,
+ * gauche = +X). Converties en monde au déclenchement du coup.
+ */
+const SLAP_DIRS = {
+  // Bras droit (côté -X modèle) : le bras de la gifle
+  mixamorigRightArm: {
+    windup: new THREE.Vector3(-0.70, -0.20, -0.65), // retiré derrière, à droite
+    strike: new THREE.Vector3(0.50, -0.40, 0.75),  // balayage avant vers la gauche
+  },
+  mixamorigRightForeArm: {
+    windup: new THREE.Vector3(-0.30, 0.60, -0.75), // avant-bras plié, main prête derrière la tête
+    strike: new THREE.Vector3(0.70, -0.30, 0.65),  // tendu, paume ouverte qui traverse
+  },
+  // Bras gauche : contrepoids (léger débattement)
+  mixamorigLeftArm: {
+    windup: new THREE.Vector3(0.25, -0.90, 0.30),
+    strike: new THREE.Vector3(0.30, -0.90, -0.35),
+  },
+  mixamorigLeftForeArm: {
+    windup: new THREE.Vector3(0.15, -0.95, 0.25),
+    strike: new THREE.Vector3(0.20, -0.95, -0.30),
+  },
+};
 
 /** Courbe d'armé → frappe → retour (0..1 sur la durée totale). */
 function swingCurve(t) {
@@ -154,19 +189,21 @@ function swingCurve(t) {
 }
 
 /**
- * Applique la pose du coup au modèle : torsion du buste (le hibou
- * « tourne » le coup), lean avant et petit pas en avant. Appelé
- * chaque frame pendant l'attaque. La torsion se fait autour de la
- * facing courante (updatePlayer ne touche pas rotation.y pendant
- * une attaque, pas de conflit).
+ * Applique la pose du buste de la gifle au modèle : torsion ample
+ * (épaule droite en arrière à l'armé, rotation violente en avant au
+ * clash — effet fouet), lean avant et léger tilt. Appelé chaque
+ * frame pendant l'attaque. La torsion se fait autour de la facing
+ * courante (updatePlayer ne touche pas rotation.y pendant une
+ * attaque, pas de conflit).
  */
 function applySwingPose(model, t, baseY, baseScale, facing) {
-  const s = swingCurve(t); // -0.25 (armé) → 1 (frappe) → 0 (repos)
-  model.position.y = baseY + Math.max(0, s) * 0.05; // léger soulèvement
+  const s = swingCurve(t); // -0.25 (armé) → 1 (clash) → 0 (repos)
+  model.position.y = baseY + Math.max(0, s) * 0.08; // léger soulèvement
   model.scale.y = baseScale; // pas de respiration pendant le coup
-  model.rotation.x = -0.22 * Math.max(0, s); // lean avant prononcé
-  // Torsion : on armé en arrière (-), on frappe en avant (+)
-  model.rotation.y = facing + s * 0.5;
+  model.rotation.x = -0.28 * Math.max(0, s); // lean avant prononcé
+  // Torsion amplifiée : on s'enroule en arrière (-), on claque en avant (+)
+  model.rotation.y = facing + s * 0.75;
+  model.rotation.z = 0.10 * s; // léger tilt dans le sens du balayage
 }
 
 // ------------------------------------------------------------
@@ -188,6 +225,62 @@ export function createPlayerCombat(player, input, effects, cameraShake) {
   let hasHit = false; // un seul coup par attaque
   let swingPlayed = false; // son de swing émis une fois par attaque
   let targets = []; // cibles à vérifier (ennemis, étape 6)
+  let slapPose = null; // cibles de pose des bras (calculées au déclenchement)
+
+  /**
+   * Calcule les quaternions cibles de la gifle (repos → armé → clash)
+   * pour chaque os animé. À appeler au déclenchement du coup, modèle
+   * au repos : les directions modèle sont converties en monde via le
+   * quaternion courant du modèle, puis figées en espace modèle (les
+   * bras suivent la torsion du buste pendant le coup).
+   */
+  function buildSlapPose() {
+    const model = player.model;
+    model.updateWorldMatrix(true, true);
+    const modelQ = model.getWorldQuaternion(new THREE.Quaternion());
+    const toWorld = (v) => v.clone().applyQuaternion(modelQ);
+    const pose = {};
+    for (const [name, dirs] of Object.entries(SLAP_DIRS)) {
+      const bone = player.bones?.[name];
+      if (!bone) continue;
+      pose[name] = {
+        bone,
+        rest: bone.userData.restQ,
+        windup: boneAimQuat(bone, toWorld(dirs.windup)),
+        strike: boneAimQuat(bone, toWorld(dirs.strike)),
+      };
+    }
+    return pose;
+  }
+
+  /** Interpole les os : repos → armé (ease-in) → clash (ease-out) → repos. */
+  function applySlapPose(t) {
+    if (!slapPose) return;
+    for (const p of Object.values(slapPose)) {
+      if (t < ATTACK.WINDUP) {
+        // Armé : le bras s'enroule vers l'arrière (accélération progressive)
+        const k = t / ATTACK.WINDUP;
+        p.bone.quaternion.copy(p.rest).slerp(p.windup, k * k);
+      } else if (t < ATTACK.WINDUP + ATTACK.ACTIVE) {
+        // Clash : balayage fulgurant vers l'avant (freinage en fin de course)
+        const k = (t - ATTACK.WINDUP) / ATTACK.ACTIVE;
+        const e = 1 - Math.pow(1 - k, 3);
+        p.bone.quaternion.copy(p.windup).slerp(p.strike, e);
+      } else {
+        // Retour : les bras retombent en douceur (ease-in-out)
+        const k = (t - ATTACK.WINDUP - ATTACK.ACTIVE) / ATTACK.RECOVER;
+        const e = k * k * (3 - 2 * k);
+        p.bone.quaternion.copy(p.strike).slerp(p.rest, e);
+      }
+    }
+  }
+
+  /** Remet les os animés dans leur pose de repos (fin de coup). */
+  function resetSlapPose() {
+    if (!slapPose) return;
+    for (const p of Object.values(slapPose)) p.bone.quaternion.copy(p.rest);
+    slapPose = null;
+  }
 
   /** Enregistre les cibles (ennemis) à frapper. */
   function setTargets(list) {
@@ -225,16 +318,20 @@ export function createPlayerCombat(player, input, effects, cameraShake) {
       const impact = new THREE.Vector3()
         .copy(origin)
         .addScaledVector(to, Math.min(dist, ATTACK.RANGE));
-      impact.y = 1.2; // hauteur "torse"
-      effects.burst(impact, 16, 0xd9342b, 3.5);
+      impact.y = 1.4; // hauteur "visage" — la gifle arrive de haut
+      effects.burst(impact, 22, 0xd9342b, 4.5);
     }
 
     if (hitAny) {
-      // Shake caméra léger + micro hitstop (les coups "clament")
-      cameraShake.shake(0.25, 0.12);
+      // Shake caméra franc + micro hitstop (la gifle "claque")
+      cameraShake.shake(0.35, 0.18);
       hitStop = ATTACK.HITSTOP;
-      // Son d'impact (no-op si l'audio n'est pas encore débloqué)
-      if (window.__game?.audio) window.__game.audio.play('hit');
+      // Son d'impact (no-op si l'audio n'est pas encore débloqué) :
+      // hit + couche slam aiguë = claquement de la paume
+      if (window.__game?.audio) {
+        window.__game.audio.play('hit');
+        window.__game.audio.play('slam', 0.4, 1.25);
+      }
     }
   }
 
@@ -256,6 +353,7 @@ export function createPlayerCombat(player, input, effects, cameraShake) {
         timer = 0;
         hasHit = false;
         swingPlayed = false;
+        slapPose = buildSlapPose(); // cibles de pose figées (modèle au repos)
       }
       return;
     }
@@ -270,12 +368,13 @@ export function createPlayerCombat(player, input, effects, cameraShake) {
       player.model.position.z += fwd.z * ATTACK.LUNGE * dt;
     }
 
-    // Pose du coup
+    // Pose du coup : buste (torsion) + bras (balayage de la gifle)
     applySwingPose(
       player.model, timer,
       player.model.userData.baseY, player.model.userData.baseScale,
       player.facing
     );
+    applySlapPose(timer);
 
     // Fenêtre active : hitbox une seule fois
     if (timer >= ATTACK.WINDUP && timer < ATTACK.WINDUP + ATTACK.ACTIVE) {
@@ -292,6 +391,8 @@ export function createPlayerCombat(player, input, effects, cameraShake) {
       cooldown = ATTACK.COOLDOWN;
       // Remet la pose neutre (l'idle/run reprendra au prochain frame)
       player.model.rotation.x = 0;
+      player.model.rotation.z = 0;
+      resetSlapPose(); // bras exactement au repos (plus de résidu de slerp)
     }
   }
 

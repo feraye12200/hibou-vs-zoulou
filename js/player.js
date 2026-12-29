@@ -46,6 +46,17 @@ export async function createPlayer(scene) {
   //    en pivotant les joints Mixamo (pas d'animation dispo).
   poseArmsDown(model);
 
+  // 5. Mémoriser la pose de repos de chaque os (quaternion local) :
+  //    les animations procédurales (gifle, combat.js) interpolent
+  //    depuis/vers ces repos.
+  const bones = {};
+  model.traverse((o) => {
+    if (o.isBone && o.name) {
+      o.userData.restQ = o.quaternion.clone();
+      bones[o.name] = o;
+    }
+  });
+
   scene.add(model);
 
   // Mixer prêt pour de futures animations Mixamo fusionnées
@@ -54,6 +65,7 @@ export async function createPlayer(scene) {
   return {
     model,
     mixer,
+    bones, // os Mixamo nommés + pose de repos dans userData.restQ
     clips: gltf.animations, // vide actuellement (voir NOTES.md)
     position: model.position,
     // État de mouvement (étape 4)
@@ -197,21 +209,22 @@ function animateRun(player, dt) {
 }
 
 /**
- * Oriente un os (et sa sous-arborescence) dans l'espace monde :
- * la direction de l'os (vers son premier enfant) est fait pour
- * pointer vers `targetDir`. Méthode robuste : les axes locaux des
- * joints Mixamo ne sont pas alignés avec le monde (rotation bakee
- * dans les hanches), donc on raisonne en quaternions monde.
+ * Calcule (sans l'appliquer) le quaternion local que doit prendre
+ * `joint` pour que sa direction (vers son premier enfant os) pointe
+ * vers `worldDir`, exprimé dans l'espace monde. Méthode robuste :
+ * les axes locaux des joints Mixamo ne sont pas alignés avec le
+ * monde (rotation bakee dans les hanches), donc on raisonne en
+ * quaternions monde. Fonction pure : le joint n'est pas modifié.
  */
-function aimBoneWorld(joint, targetDir) {
+export function boneAimQuat(joint, worldDir) {
   joint.updateWorldMatrix(true, true);
   const child = joint.children.find((c) => c.isBone);
-  if (!child) return;
+  if (!child) return joint.quaternion.clone();
 
   const from = joint.getWorldPosition(new THREE.Vector3());
   const to = child.getWorldPosition(new THREE.Vector3());
   const dir = to.sub(from).normalize();
-  const target = targetDir.clone().normalize();
+  const target = worldDir.clone().normalize();
 
   // Rotation minimale dir → target, appliquée en espace monde
   const delta = new THREE.Quaternion().setFromUnitVectors(dir, target);
@@ -219,7 +232,12 @@ function aimBoneWorld(joint, targetDir) {
   const newWorldQ = delta.multiply(worldQ);
 
   const parentQ = joint.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-  joint.quaternion.copy(parentQ.multiply(newWorldQ));
+  return parentQ.multiply(newWorldQ);
+}
+
+/** Oriente un os (et sa sous-arborescence) dans l'espace monde. */
+function aimBoneWorld(joint, targetDir) {
+  joint.quaternion.copy(boneAimQuat(joint, targetDir));
   joint.updateWorldMatrix(true, true);
 }
 
